@@ -110,10 +110,7 @@ private struct ShelfTuck: View {
         let tilt = open ? 1.5 : 1 + approach * 0.4
         // 배지는 보이는 아랫단에 걸치고, 벌리면 사진 옆 가운데로 내려온다.
         let badgeY = open ? cardVisual / 2 - ShelfBadge.size / 2 : card - reach / 2 - 6
-        // 기울어진 사진은 각도만큼 옆으로 넓어진다. 양쪽 배지가 같은 틈을 두도록 바깥 사진의 실제 끝에서 잰다.
-        let leftEdge = items.count > 1
-            ? -Self.fan[1].x * spread + Self.halfWidth(cardVisual, degrees: Self.fan[1].angle * tilt)
-            : Self.halfWidth(cardVisual, degrees: Self.fan[0].angle * tilt)
+        // 기울어진 사진은 각도만큼 옆으로 넓어진다. 오른쪽 개수 배지가 바깥 사진의 실제 끝에서 떨어지게 잰다.
         let rightEdge = items.count > 2
             ? Self.fan[2].x * spread + Self.halfWidth(cardVisual, degrees: Self.fan[2].angle * tilt)
             : Self.halfWidth(cardVisual, degrees: Self.fan[0].angle * tilt)
@@ -178,11 +175,6 @@ private struct ShelfTuck: View {
                     .zIndex(10)
                     .gesture(drag(model.shelf.map(\.id)))
             }
-            ShelfClearButton()
-                .offset(x: -(leftEdge + gap + ShelfBadge.size / 2), y: badgeY)
-                .zIndex(10)
-            .opacity(open ? 1 : 0)
-            .allowsHitTesting(open)
         }
         .keyframeAnimator(initialValue: Shake(), trigger: model.shelfRefusalToken) { content, value in
             content.offset(x: still ? 0 : value.x)
@@ -238,25 +230,6 @@ private struct ShelfTuck: View {
     private func drag(_ ids: [ShelfItem.ID]) -> some Gesture {
         DragGesture(minimumDistance: 3).onChanged { _ in
             model.dragFromShelf(ids)
-        }
-    }
-}
-
-/// 맡긴 파일을 한 번에 비운다. 올리면 빨갛게 바뀌어 지운다는 걸 먼저 알린다.
-private struct ShelfClearButton: View {
-    @Environment(AppModel.self) private var model
-    @State private var hovered = false
-
-    var body: some View {
-        Button {
-            model.clearShelf()
-        } label: {
-            ShelfBadge(systemImage: "xmark", fill: hovered ? IslandColor.danger : IslandColor.plate)
-        }
-        .buttonStyle(.plain)
-        .help(model.text(.shelfClearAll))
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.15)) { hovered = hovering }
         }
     }
 }

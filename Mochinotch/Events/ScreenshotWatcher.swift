@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// 방금 찍은 스크린샷. 썸네일이 뜨며 숨김 파일이 쓰인 직후(0.2초 뒤) 바로 온다.
+/// 방금 찍은 스크린샷. 썸네일이 뜨며 숨김 파일이 쓰인 뒤 1초 후 바로 온다.
 struct CapturedScreenshot: Equatable {
     let url: URL
     /// 찍은 영역. 화면 왼쪽 위가 원점인 전역 좌표다. 없을 수 있다.
@@ -11,7 +11,7 @@ struct CapturedScreenshot: Equatable {
 
 /// 스크린샷 저장 폴더를 지켜본다.
 /// macOS가 오른쪽 아래 썸네일을 띄우며 만드는 숨김 임시 파일(`.스크린샷 ...png`)이 다 쓰이면
-/// 0.2초 뒤에 바로 노치로 보내고, 나중에 썸네일이 사라지며 최종 이름으로 바뀔 때 주소를 이어 준다.
+/// 1초 뒤에 바로 노치로 보내고, 나중에 썸네일이 사라지며 최종 이름으로 바뀔 때 주소를 이어 준다.
 /// 파일에 붙는 `kMDItemIsScreenCapture` 표시로 그냥 저장한 이미지와 구분한다. 콜백은 메인 스레드에서 온다.
 final class ScreenshotWatcher {
     var onCapture: ((CapturedScreenshot) -> Void)?
@@ -27,14 +27,14 @@ final class ScreenshotWatcher {
     private var known: Set<String> = []
     /// 숨김 파일로 먼저 잡아 날린 항목. `최종 파일명 -> 숨김 파일 URL`.
     private var pendingHidden: [String: URL] = [:]
-    /// 쓰기 완료를 기다리거나 0.2초 출발 대기 중인 파일명.
+    /// 쓰기 완료를 기다리거나 1초 출발 대기 중인 파일명.
     private var inFlight: Set<String> = []
     private var rebindTimer: Timer?
     private var scanWork: DispatchWorkItem?
     private(set) var accessDenied = false
 
-    /// 썸네일이 다 나온 뒤 모션을 시작하기까지의 짧은 간격.
-    private static let launchDelay: TimeInterval = 0.2
+    /// 썸네일이 다 나온 뒤 모션을 시작하기까지의 간격.
+    private static let launchDelay: TimeInterval = 1.0
     private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "tif", "webp", "gif"]
 
     var isRunning: Bool { rebindTimer != nil }
@@ -173,7 +173,7 @@ final class ScreenshotWatcher {
         }
     }
 
-    /// 파일이 완전히 쓰이고 이미지로 읽힐 때까지 확인한 뒤, 0.2초 후 바로 모션을 시작한다.
+    /// 파일이 완전히 쓰이고 이미지로 읽힐 때까지 확인한 뒤, 1초 후 바로 모션을 시작한다.
     private func waitUntilReady(url: URL, name: String, hidden: Bool, attempt: Int) {
         guard isRunning else {
             inFlight.remove(name)
@@ -192,7 +192,7 @@ final class ScreenshotWatcher {
                     let finalName = String(name.dropFirst())
                     let finalURL = url.deletingLastPathComponent().appendingPathComponent(finalName)
                     if FileManager.default.fileExists(atPath: finalURL.path) {
-                        // 0.2초 기다리는 사이에 이미 최종 파일로 바뀌었으면 최종 주소로 바로 보낸다.
+                        // 1초 기다리는 사이에 이미 최종 파일로 바뀌었으면 최종 주소로 바로 보낸다.
                         self.pendingHidden.removeValue(forKey: finalName)
                         self.onCapture?(CapturedScreenshot(url: finalURL, globalRect: Self.captureRect(finalURL)))
                         return
