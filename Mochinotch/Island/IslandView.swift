@@ -86,6 +86,8 @@ struct IslandRootView: View {
 private struct ShelfTuck: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 벌린 채 커서가 올라간 사진. 그 장 모서리에 빼기 단추가 뜬다.
+    @State private var hoveredCard: ShelfItem.ID?
 
     /// 맨 앞 사진부터. 뒤로 갈수록 좌우로 어긋나 겹친다.
     private static let fan: [(x: CGFloat, angle: Double)] = [(0, -3), (-9, -10), (9, 8)]
@@ -113,32 +115,70 @@ private struct ShelfTuck: View {
             ? Self.fan[2].x * spread + Self.halfWidth(card, degrees: Self.fan[2].angle * tilt)
             : Self.halfWidth(card, degrees: Self.fan[0].angle * tilt)
         let gap: CGFloat = open ? 5 : 0
+        // 키프레임 클로저는 메인 액터 밖에서 돈다. 환경 값은 지역 상수로 넘긴다.
+        let still = reduceMotion
 
         ZStack(alignment: .top) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let slot = min(items.count - 1 - index, Self.fan.count - 1)
                 let focused = model.shelfFocus == index && approach > 0
                 let scale = baseScale * (focused ? 1.22 : 1)
+                let lifted = open && hoveredCard == item.id
                 ShelfCard(item: item, grabbed: model.shelfGrabsAll)
-                    .scaleEffect(scale, anchor: .top)
-                    .rotationEffect(.degrees(Self.fan[slot].angle * tilt * (focused ? 0.4 : 1)))
+                    .overlay(alignment: .bottomTrailing) {
+                        ShelfRemoveButton {
+                            hoveredCard = nil
+                            model.removeFromShelf(item.id)
+                        }
+                        .offset(x: 6, y: 6)
+                        .opacity(lifted && !model.shelfGrabsAll ? 1 : 0)
+                        .scaleEffect(lifted ? 1 : 0.6)
+                        .allowsHitTesting(lifted)
+                        .animation(.spring(response: 0.26, dampingFraction: 0.72), value: lifted)
+                    }
+                    .scaleEffect(scale * (lifted ? 1.05 : 1), anchor: .top)
+                    .rotationEffect(.degrees(Self.fan[slot].angle * tilt * (focused || lifted ? 0.4 : 1)))
                     .offset(x: Self.fan[slot].x * spread, y: focused ? 6 + approach * 8 : 0)
-                    .zIndex(focused ? 4 : Double(index) * 0.1)
+                    .zIndex(focused || lifted ? 4 : Double(index) * 0.1)
+                    .onHover { inside in
+                        if inside {
+                            hoveredCard = item.id
+                        } else if hoveredCard == item.id {
+                            hoveredCard = nil
+                        }
+                    }
+                    .onTapGesture {
+                        model.previewShelf(item.id)
+                    }
                     .gesture(drag([item.id]))
+                    // 날아온 스크린샷은 같은 자리에 이미 그려져 있다. 다시 나타나는 연출 없이 바로 바꿔 낀다.
+                    .transition(item.isScreenshot ? .identity : .opacity)
+                    .contextMenu {
+                        Button(model.text(.shelfPreview)) { model.previewShelf(item.id) }
+                        Button(model.text(.shelfOpenFile)) { model.openShelfFile(item.id) }
+                        Button(model.text(.shelfReveal)) { model.revealShelfFile(item.id) }
+                        Divider()
+                        Button(model.text(.shelfRemove)) { model.removeFromShelf(item.id) }
+                        if model.shelf.count > 1 {
+                            Button(model.text(.shelfClearAll)) { model.clearShelf() }
+                        }
+                    }
             }
             if model.shelf.count > 1 {
                 ShelfBadge(text: "\(model.shelf.count)")
-                    // 접혀 있을 때는 사진 끝에 반쯤 걸친다.
-                    .offset(x: open ? rightEdge + gap + ShelfBadge.size / 2 : rightEdge, y: badgeY)
+                    // 접혀 있을 때도 사진 옆에 붙인다. 사진 위에 얹으면 기울어진 사진 모서리에 숫자가 가린다.
+                    .offset(x: rightEdge + (open ? gap : 1) + ShelfBadge.size / 2, y: badgeY)
+                    .zIndex(10)
                     .gesture(drag(model.shelf.map(\.id)))
             }
             ShelfClearButton()
                 .offset(x: -(leftEdge + gap + ShelfBadge.size / 2), y: badgeY)
+                .zIndex(10)
             .opacity(open ? 1 : 0)
             .allowsHitTesting(open)
         }
         .keyframeAnimator(initialValue: Shake(), trigger: model.shelfRefusalToken) { content, value in
-            content.offset(x: reduceMotion ? 0 : value.x)
+            content.offset(x: still ? 0 : value.x)
         } keyframes: { _ in
             KeyframeTrack(\.x) {
                 CubicKeyframe(6.0, duration: 0.07)
@@ -147,6 +187,15 @@ private struct ShelfTuck: View {
                 CubicKeyframe(-2.0, duration: 0.07)
                 CubicKeyframe(0.0, duration: 0.1)
             }
+        }
+        // 스크린샷이 막 들어오면 한 번 더 내려와 인사하고 제자리로 올라간다.
+        .keyframeAnimator(initialValue: CGFloat(0), trigger: model.shelfGreetToken) { content, dip in
+            content.offset(y: still ? 0 : dip)
+        } keyframes: { _ in
+            CubicKeyframe(0, duration: 0.05)
+            SpringKeyframe(15, duration: 0.3, spring: .init(response: 0.3, dampingRatio: 0.62))
+            CubicKeyframe(15, duration: 0.42)
+            SpringKeyframe(0, duration: 0.5, spring: .init(response: 0.38, dampingRatio: 0.66))
         }
         .frame(width: ShelfLayout.card, height: ShelfLayout.card)
         .overlay(alignment: .bottom) {
@@ -164,6 +213,9 @@ private struct ShelfTuck: View {
         .animation(shelfMove, value: model.shelfApproach)
         .animation(shelfMove, value: model.shelfFocus)
         .animation(shelfMove, value: visible)
+        .onChange(of: open) { _, open in
+            if !open { hoveredCard = nil }
+        }
     }
 
     private static func halfWidth(_ side: CGFloat, degrees: Double) -> CGFloat {
@@ -195,8 +247,34 @@ private struct ShelfClearButton: View {
             ShelfBadge(systemImage: "xmark", fill: hovered ? IslandColor.danger : IslandColor.plate)
         }
         .buttonStyle(.plain)
+        .help(model.text(.shelfClearAll))
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.15)) { hovered = hovering }
+        }
+    }
+}
+
+/// 벌린 사진 한 장만 노치에서 뺀다. 파일은 지우지 않는다.
+private struct ShelfRemoveButton: View {
+    @Environment(AppModel.self) private var model
+    var action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 6.5, weight: .heavy))
+                .foregroundStyle(hovered ? Color.white : Color.black.opacity(0.78))
+                .frame(width: 14, height: 14)
+                .background(Circle().fill(hovered ? IslandColor.danger : Color.white))
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(model.text(.shelfRemove))
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.12)) { hovered = inside }
         }
     }
 }
@@ -875,6 +953,7 @@ private struct DropZoneContent: View {
 
     @ViewBuilder
     private func dropSlot(_ kind: FileDropTarget) -> some View {
+        let still = reduceMotion
         switch kind {
         case .airDrop:
             slot(kind, title: "AirDrop", idle: model.text(.airdropIdle), armed: model.text(.airdropArmed)) {
@@ -901,7 +980,7 @@ private struct DropZoneContent: View {
                 }
             }
             .keyframeAnimator(initialValue: Shake(), trigger: refusals) { content, value in
-                content.offset(x: reduceMotion ? 0 : value.x)
+                content.offset(x: still ? 0 : value.x)
             } keyframes: { _ in
                 KeyframeTrack(\.x) {
                     CubicKeyframe(7.0, duration: 0.07)
@@ -1203,6 +1282,7 @@ private struct CompactIslandContent: View {
                     ActivityIcon(activity: activity, size: activity.compactIconSize)
                     Text(activity.leadingLabel(in: model.language))
                         .lineLimit(1)
+                        .minimumScaleFactor(activity.isDevice ? 0.82 : 1)
                         .foregroundStyle(activity.isUpdateNotice ? activity.tint : IslandColor.primary)
                 }
                 .padding(.leading, 14)
@@ -1219,6 +1299,9 @@ private struct CompactIslandContent: View {
         if activity.isUpdateNotice, let progress = model.updateProgress {
             UpdateRing(progress: progress)
                 .frame(width: 14, height: 14)
+        } else if case .device(_, _, _, true, let battery?) = activity.payload {
+            DeviceBatteryLabel(battery: battery)
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
         } else if let percent = activity.percent {
             HStack(spacing: 0) {
                 Text("\(percent)")
@@ -1416,6 +1499,68 @@ private struct ExpandedIslandContent: View {
         .padding(.horizontal, 18)
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 접힌 노치 오른쪽의 기기 배터리. AirPods는 왼쪽·오른쪽·케이스를 따로 보여 준다.
+/// 색은 흰색이고, 낮을 때만 주황과 빨강으로 알린다.
+private struct DeviceBatteryLabel: View {
+    var battery: DeviceBattery
+
+    var body: some View {
+        HStack(spacing: 9) {
+            if battery.left != nil || battery.right != nil {
+                if let left = battery.left { part(label: "L", level: left) }
+                if let right = battery.right { part(label: "R", level: right) }
+            } else if let single = battery.single {
+                part(symbol: Self.batterySymbol(single), level: single)
+            }
+            if let caseLevel = battery.caseLevel {
+                part(symbol: "airpods.chargingcase.fill", level: caseLevel)
+            }
+        }
+        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+        .monospacedDigit()
+        .animation(.snappy(duration: 0.35), value: battery)
+    }
+
+    @ViewBuilder
+    private func part(label: String? = nil, symbol: String? = nil, level: Int) -> some View {
+        HStack(spacing: 3) {
+            if let label {
+                Text(label)
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(IslandColor.secondary)
+            }
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(IslandColor.secondary)
+            }
+            HStack(spacing: 0) {
+                Text("\(level)")
+                    .contentTransition(.numericText(value: Double(level)))
+                Text("%")
+            }
+            .foregroundStyle(Self.tint(level))
+        }
+        .fixedSize()
+    }
+
+    private static func tint(_ level: Int) -> Color {
+        if level <= 10 { return IslandColor.danger }
+        if level <= 20 { return IslandColor.warning }
+        return IslandColor.primary
+    }
+
+    private static func batterySymbol(_ level: Int) -> String {
+        switch level {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
+        }
     }
 }
 
@@ -1793,7 +1938,9 @@ private struct ActivityIcon: View {
     var size: CGFloat
 
     var body: some View {
-        if activity.showsAppIcon, let image = Self.appIcon(activity.iconBundleIDs, names: activity.iconAppNames) ?? Self.bundledIcon(activity) {
+        if case .device(_, _, let kind, let connected, _) = activity.payload {
+            DeviceGlyph(kind: kind, connected: connected, size: size)
+        } else if activity.showsAppIcon, let image = Self.appIcon(activity.iconBundleIDs, names: activity.iconAppNames) ?? Self.bundledIcon(activity) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)
@@ -1842,6 +1989,22 @@ private struct ActivityIcon: View {
         guard let url, let image = NSImage(contentsOf: url) else { return nil }
         image.size = NSSize(width: 128, height: 128)
         return image
+    }
+}
+
+/// 기기 아이콘. 바탕 없이 흰 기기 모양만 둔다. 끊기면 흐려진다.
+private struct DeviceGlyph: View {
+    @Environment(AppModel.self) private var model
+    var kind: DeviceKind
+    var connected: Bool
+    var size: CGFloat
+
+    var body: some View {
+        Image(systemName: kind.symbol)
+            .font(.system(size: size * 0.8, weight: .regular))
+            .foregroundStyle(connected ? IslandColor.primary : IslandColor.secondary)
+            .symbolEffect(.bounce, value: model.chargePulse)
+            .frame(width: size, height: size)
     }
 }
 

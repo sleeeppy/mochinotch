@@ -29,6 +29,8 @@ struct ShelfItem: Identifiable, Equatable {
     let id = UUID()
     let url: URL
     var thumbnail: NSImage?
+    /// 스크린샷 맡기기가 스스로 넣은 장. 꽉 차면 이것부터 밀어낸다. 손으로 맡긴 파일은 건드리지 않는다.
+    var isScreenshot = false
 }
 
 enum AgentTool: String, Equatable {
@@ -196,6 +198,8 @@ enum ActivityPayload: Equatable {
     case setup(missing: [String])
     /// 새 릴리즈를 처음 발견했을 때 한 번. 누르면 받아서 바꾸고 다시 켠다.
     case update(version: String)
+    /// AirPods나 블루투스 기기가 붙거나 떨어졌을 때. 배터리는 붙고 조금 뒤에 채워진다.
+    case device(address: String, name: String, kind: DeviceKind, connected: Bool, battery: DeviceBattery?)
 }
 
 enum PowerPhase: Equatable {
@@ -253,6 +257,11 @@ struct IslandActivity: Identifiable, Equatable {
         return false
     }
 
+    var isDevice: Bool {
+        if case .device = payload { return true }
+        return false
+    }
+
     /// 목록에서 눌러 무언가 열 수 있다.
     var isTappable: Bool {
         isSetupReminder || isUpdateNotice || !openBundleIDs.isEmpty
@@ -277,6 +286,7 @@ struct IslandActivity: Identifiable, Equatable {
     /// 완료 연출의 왼쪽 아이콘. 접힌 왼쪽 대기 아이콘과는 따로다.
     var compactIconSize: CGFloat {
         if case .agent = payload { return 22 }
+        if case .device = payload { return 20 }
         return 18
     }
 
@@ -299,6 +309,8 @@ struct IslandActivity: Identifiable, Equatable {
             return "Mochinotch"
         case .update:
             return "새 업데이트"
+        case .device(_, let name, _, _, _):
+            return name
         }
     }
 
@@ -320,7 +332,20 @@ struct IslandActivity: Identifiable, Equatable {
             return "Mochinotch"
         case .update:
             return L10n.text(.newUpdate, language)
+        case .device(_, let name, _, _, _):
+            return Self.shortDeviceName(name)
         }
+    }
+
+    /// `sleeeppy의 AirPods Pro`처럼 주인 이름이 붙은 기기는 접힌 노치에서 기기 이름만 쓴다.
+    static func shortDeviceName(_ name: String) -> String {
+        for marker in ["’s ", "'s ", "의 ", "の", "的"] {
+            if let range = name.range(of: marker, options: .backwards) {
+                let rest = name[range.upperBound...].trimmingCharacters(in: .whitespaces)
+                if !rest.isEmpty { return rest }
+            }
+        }
+        return name
     }
 
     func trailingLabel(in language: AppLanguage) -> String {
@@ -333,6 +358,8 @@ struct IslandActivity: Identifiable, Equatable {
             return outcome.shortLabel(in: language)
         case .notice:
             return L10n.text(.notice, language)
+        case .device(_, _, _, let connected, _):
+            return L10n.text(connected ? .deviceConnected : .deviceDisconnected, language)
         }
     }
 
@@ -356,6 +383,8 @@ struct IslandActivity: Identifiable, Equatable {
             return L10n.text(.setupLeft, language, missing.count)
         case .update(let version):
             return L10n.text(.updateOut, language, version)
+        case .device(_, let name, _, _, _):
+            return name
         }
     }
 
@@ -381,7 +410,21 @@ struct IslandActivity: Identifiable, Equatable {
             return "\(names) · \(L10n.text(.setupTap, language))"
         case .update:
             return L10n.text(.tapUpdate, language)
+        case .device(_, _, _, let connected, let battery):
+            guard connected else { return L10n.text(.deviceGone, language) }
+            guard let battery else { return L10n.text(.deviceReady, language) }
+            return Self.batteryDetail(battery, language)
         }
+    }
+
+    /// `왼쪽 80% · 오른쪽 82% · 케이스 60%`. 한 덩어리 기기는 `배터리 80%`.
+    static func batteryDetail(_ battery: DeviceBattery, _ language: AppLanguage) -> String {
+        var parts: [String] = []
+        if let left = battery.left { parts.append(L10n.text(.batteryLeft, language, left)) }
+        if let right = battery.right { parts.append(L10n.text(.batteryRight, language, right)) }
+        if parts.isEmpty, let single = battery.single { parts.append(L10n.text(.batterySingle, language, single)) }
+        if let caseLevel = battery.caseLevel { parts.append(L10n.text(.batteryCase, language, caseLevel)) }
+        return parts.isEmpty ? L10n.text(.deviceReady, language) : parts.joined(separator: " · ")
     }
 
     private static func setupName(_ key: String, _ language: AppLanguage) -> String {
@@ -420,6 +463,8 @@ struct IslandActivity: Identifiable, Equatable {
             return "gearshape.fill"
         case .update:
             return "arrow.down.circle.fill"
+        case .device(_, _, let kind, _, _):
+            return kind.symbol
         }
     }
 
@@ -445,6 +490,8 @@ struct IslandActivity: Identifiable, Equatable {
             return IslandColor.warning
         case .update:
             return IslandColor.update
+        case .device(_, _, _, let connected, _):
+            return connected ? IslandColor.primary : IslandColor.secondary
         }
     }
 

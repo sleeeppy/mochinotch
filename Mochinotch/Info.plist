@@ -30,6 +30,14 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>AirPods나 블루투스 기기가 연결되면 노치에 알려 주려고 블루투스를 씁니다.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>스크린샷 맡기기를 켜면, 데스크탑에 저장되는 새 스크린샷을 노치에 붙이려고 읽습니다.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>스크린샷 맡기기를 켜면, 이 폴더에 저장되는 새 스크린샷을 노치에 붙이려고 읽습니다.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>스크린샷 맡기기를 켜면, 이 폴더에 저장되는 새 스크린샷을 노치에 붙이려고 읽습니다.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Cursor, Claude, Codex, Kiro, Antigravity 작업이 끝날 때 화면 가장자리를 굴절시키려고 화면을 캡처합니다.</string>
 	<key>NSPrincipalClass</key>
