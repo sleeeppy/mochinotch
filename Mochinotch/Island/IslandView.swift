@@ -121,26 +121,33 @@ private struct ShelfTuck: View {
         ZStack(alignment: .top) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let slot = min(items.count - 1 - index, Self.fan.count - 1)
-                let focused = !open && model.shelfFocus == index && approach > 0
-                let lifted = open && hoveredCard == item.id
-                let scale = baseScale * (focused ? 1.22 : (lifted ? 1.04 : 1))
+                let dismissing = model.dismissingShelfIDs.contains(item.id)
+                let focused = !open && !dismissing && model.shelfFocus == index && approach > 0
+                let lifted = open && !dismissing && hoveredCard == item.id
+                let scale = dismissing ? baseScale * 0.76 : baseScale * (focused ? 1.22 : (lifted ? 1.04 : 1))
+                let offsetY: CGFloat = dismissing ? -(reach + card + 18) : (focused ? 6 + approach * 8 : 0)
                 ShelfCard(item: item, grabbed: model.shelfGrabsAll)
                     .overlay(alignment: .bottomTrailing) {
-                        ShelfRemoveButton {
+                        // ⌘를 누르고 있으면 X가 빨개지고, 누르면 맡긴 사진을 모두 뺀다.
+                        ShelfRemoveButton(clearsAll: model.shelfGrabsAll) {
                             hoveredCard = nil
-                            model.removeFromShelf(item.id)
+                            if NSEvent.modifierFlags.contains(.command) {
+                                model.removeAllFromShelf()
+                            } else {
+                                model.removeFromShelf(item.id)
+                            }
                         }
                         .offset(x: 4, y: 4)
-                        .opacity(lifted && !model.shelfGrabsAll ? 1 : 0)
+                        .opacity(lifted ? 1 : 0)
                         .scaleEffect(lifted ? 1 : 0.6)
-                        .allowsHitTesting(lifted && !model.shelfGrabsAll)
+                        .allowsHitTesting(lifted)
                         .animation(.spring(response: 0.22, dampingFraction: 0.76), value: lifted)
                     }
                     // 모서리 X 버튼으로 커서를 옮겨도 카드 hover가 끊기지 않게 주변 여백까지 함께 잡는다.
                     .padding(8)
                     .contentShape(Rectangle())
                     .onHover { inside in
-                        if inside {
+                        if inside && !dismissing {
                             hoveredCard = item.id
                         } else if hoveredCard == item.id {
                             hoveredCard = nil
@@ -148,15 +155,17 @@ private struct ShelfTuck: View {
                     }
                     .padding(-8)
                     .scaleEffect(scale, anchor: .top)
-                    .rotationEffect(.degrees(Self.fan[slot].angle * tilt * (focused || lifted ? 0.35 : 1)))
-                    .offset(x: Self.fan[slot].x * spread, y: focused ? 6 + approach * 8 : 0)
-                    .zIndex(focused || lifted ? 4 : Double(index) * 0.1)
+                    .rotationEffect(.degrees(dismissing ? 0 : Self.fan[slot].angle * tilt * (focused || lifted ? 0.35 : 1)))
+                    .offset(x: dismissing ? Self.fan[slot].x * spread * 0.35 : Self.fan[slot].x * spread, y: offsetY)
+                    .zIndex(dismissing ? -1 : (focused || lifted ? 4 : Double(index) * 0.1))
+                    .allowsHitTesting(!dismissing)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.86), value: dismissing)
                     .onTapGesture {
                         model.previewShelf(item.id)
                     }
                     .gesture(drag([item.id]))
-                    // 날아온 스크린샷은 같은 자리에 이미 그려져 있다. 다시 나타나는 연출 없이 바로 바꿔 낀다.
-                    .transition(item.isScreenshot ? .identity : .opacity)
+                    // 날아온 스크린샷은 같은 자리에 이미 그려져 있고, 빼기는 위로 쏙 들어간 뒤 제거한다.
+                    .transition(.identity)
                     .contextMenu {
                         Button(model.text(.shelfPreview)) { model.previewShelf(item.id) }
                         Button(model.text(.shelfOpenFile)) { model.openShelfFile(item.id) }
@@ -237,22 +246,26 @@ private struct ShelfTuck: View {
 /// 벌린 사진 한 장만 노치에서 뺀다. 파일은 지우지 않는다.
 private struct ShelfRemoveButton: View {
     @Environment(AppModel.self) private var model
+    /// ⌘를 누르고 있다. 누르면 한 장이 아니라 전부 뺀다.
+    var clearsAll = false
     var action: () -> Void
     @State private var hovered = false
 
     var body: some View {
+        let hot = hovered || clearsAll
         Button(action: action) {
             Image(systemName: "xmark")
                 .font(.system(size: 7.5, weight: .heavy))
-                .foregroundStyle(hovered ? Color.white : Color.black.opacity(0.78))
+                .foregroundStyle(hot ? Color.white : Color.black.opacity(0.78))
                 .frame(width: 16, height: 16)
-                .background(Circle().fill(hovered ? IslandColor.danger : Color.white))
+                .background(Circle().fill(hot ? IslandColor.danger : Color.white))
                 .overlay(Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(model.text(.shelfRemove))
+        .help(model.text(clearsAll ? .shelfClearAll : .shelfRemove))
+        .animation(.easeOut(duration: 0.12), value: clearsAll)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { hovered = inside }
         }

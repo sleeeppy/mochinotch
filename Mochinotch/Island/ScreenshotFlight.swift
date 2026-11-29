@@ -265,7 +265,7 @@ struct FlightPlan {
             tilt: tilt,
             border: Self.lerp(0, 2, shrink),
             corner: Self.lerp(10, 7, shrink),
-            opacity: min(1, max(0, seconds / 0.05)),
+            opacity: 1,
             shadow: Double(1 - 0.75 * shrink),
             stretch: stretch,
             heading: heading,

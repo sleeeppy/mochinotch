@@ -1,20 +1,23 @@
 <p align="center">
-  <a href="https://mochinotch.vercel.app/"><b>공식 웹사이트</b></a> · <a href="https://mochinotch.vercel.app/#download">macOS · Windows 다운로드</a> · <a href="https://github.com/sleeeppy/mochinotch/releases/tag/v1.0.0">1.0.0 패치 노트</a>
-</p>
-
-<p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="docs/images/hero.png" alt="Mochinotch. 맥북 노치를 말랑한 다이나믹 아일랜드로. 노치 왼쪽에 Cursor 작업 완료, 오른쪽에 Slack과 메시지 알림 배지가 떠 있는 모습">
   </a>
 </p>
 
 <p align="center">
-  <b>한국어</b> · <a href="docs/README.en.md">English</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.zh.md">中文</a>
+  <a href="https://mochinotch.vercel.app/#download"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/buttons/mac-ko-dark.png"><img src="docs/images/buttons/mac-ko-light.png" height="44" alt="macOS 다운로드"></picture></a>
+  <a href="https://mochinotch.vercel.app/#download"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/buttons/win-ko-dark.png"><img src="docs/images/buttons/win-ko-light.png" height="44" alt="Windows 다운로드"></picture></a>
+  <a href="https://mochinotch.vercel.app/"><img src="docs/images/buttons/web-ko.png" height="44" alt="웹사이트에서 미리 보기"></a>
 </p>
 
 <p align="center">
-  <b>1.0.0 출시</b> · 스크린샷을 노치에 맡기고, AirPods 연결과 배터리를 바로 확인해요.<br>
-  <a href="https://mochinotch.vercel.app/#story">웹에서 노치 움직임 미리 보기</a>
+  <a href="https://github.com/sleeeppy/mochinotch/releases/latest"><img src="https://img.shields.io/github/v/release/sleeeppy/mochinotch?style=flat-square&label=release&color=8f7bff" alt="최신 릴리즈"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black?style=flat-square" alt="macOS 14 이상">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/sleeeppy/mochinotch?style=flat-square&color=555" alt="GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <b>한국어</b> · <a href="docs/README.en.md">English</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.zh.md">中文</a>
 </p>
 
 ---
@@ -41,6 +44,8 @@
 ### AirPods와 블루투스 기기가 연결되면
 
 기기가 연결되거나 연결이 끊기면 노치가 알려 줘요. AirPods가 배터리 정보를 보내면 왼쪽·오른쪽 이어버드와 케이스 잔량도 보여 줍니다.
+
+<br/>
 
 ### AI 작업이 끝나면
 
@@ -78,7 +83,13 @@ Claude와 Codex가 승인 창이나 질문 카드를 띄우면 노치에 주황�
 
 파일을 끌어 가져가면 노치가 아래로 내려와 놓을 자리를 만들어요. 오른쪽 **맡기기**에 놓으면 사진 끝이 노치 아래로 살짝 삐져나와 보관돼요. 왼쪽과 오른쪽은 설정에서 바꿀 수 있어요. <br/>
 
-**설정 → 스크린샷 맡기기**를 켜면 새로 찍은 스크린샷도 노치로 날아와요. 자리가 가득 차면 가장 오래된 자동 스크린샷 카드부터 빠집니다. 카드를 누르면 빠른 보기가 열리고, 우클릭하면 파일을 열거나 Finder에서 보거나 목록에서 뺄 수 있어요.
+**설정 → 스크린샷 맡기기**를 켜면 스크린샷을 찍었을 때 오른쪽 아래 썸네일이 노치로 쭉 끌려가 꽂혀요. 시스템 썸네일은 그 순간 같이 사라지고, 스크린샷은 저장 폴더 대신 노치에 맡겨져요. 필요한 곳으로 끌어다 놓으면 끝이에요. 자리가 가득 차면 가장 오래된 자동 스크린샷 카드부터 빠집니다.
+
+- **누르기**: 빠른 보기로 크게 봐요.
+- **마우스 올리고 X**: 그 카드 한 장만 노치 위로 쏙 빠져요. 파일은 지우지 않아요.
+- **⌘ 누른 채 X**: X가 빨갛게 바뀌고, 누르면 맡긴 카드를 모두 비워요.
+- **⌘ 누른 채 끌기**: 맡긴 파일을 한 번에 다 꺼내요.
+- **우클릭**: 파일을 열거나 Finder에서 보거나 목록에서 뺄 수 있어요.
 
 <p align="center">
   <img src="docs/images/shelf.gif" width="720" alt="사진 두 장을 노치의 맡기기에 놓으면 노치 아래로 사진이 삐져나오고, 마우스를 올려 벌린 뒤 한 장을 창으로 끌어내는 모습">
@@ -122,7 +133,7 @@ Claude와 Codex가 승인 창이나 질문 카드를 띄우면 노치에 주황�
 - **권한 · AI 연결**: 처음 켰을 때 뜨는 **초기 권한 설정** 화면을 다시 엽니다. 아직 꺼진 항목이 몇 개인지 보여 줘요.
 - **사용방법**: 맨 아래 버전 옆에 있어요. 누르면 이 페이지가 열려요.
 - **맡기기를 왼쪽으로**: 켜면 맡기기가 왼쪽, AirDrop이 오른쪽이에요. 끄면 반대예요.
-- **스크린샷 맡기기**: 켜면 새 스크린샷이 자동으로 맡기기에 들어가요. 처음에는 꺼져 있고, 켤 때 macOS가 스크린샷 저장 폴더 접근을 물을 수 있어요.
+- **스크린샷 맡기기**: 켜면 새 스크린샷이 저장 폴더 대신 노치 맡기기로 들어가요. 처음에는 꺼져 있고, 우측 하단 썸네일을 알아보려고 **화면 기록** 권한이 필요해요.
 - **언어**: 한국어, 日本語, English, 中文 중에서 고릅니다. 노치에 보이는 말이 바로 바뀌어요.
 
 ---
