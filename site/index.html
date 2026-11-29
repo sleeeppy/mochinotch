@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mochinotch</title>
+  <meta name="description" content="맥북 노치를 말랑한 다이나믹 아일랜드로. 알림, AI 작업 완료, 충전, 스크린샷까지 노치에서.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="Mochinotch">
+  <meta property="og:description" content="맥북 노치를 말랑한 다이나믹 아일랜드로.">
+  <meta property="og:image" content="https://mochinotch.vercel.app/img/og.jpg?v=2">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="675">
+  <meta property="og:image:alt" content="Mochinotch 로고 위로 Cursor, Slack, 메시지 알림이 표시된 맥북 노치">
+  <meta property="og:url" content="https://mochinotch.vercel.app">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://mochinotch.vercel.app/img/og.jpg?v=2">
+  <link rel="icon" href="img/favicon.png">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top" aria-label="Mochinotch 처음으로">
+        <img src="img/icon.png" alt="" width="22" height="22">
+        <span>Mochinotch</span>
+      </a>
+      <nav class="nav-links" aria-label="페이지 안내">
+        <a href="#story">둘러보기</a>
+        <a href="#agents">AI 도구</a>
+        <a href="#intro">인트로</a>
+      </nav>
+      <a class="pill pill-small" href="#download">다운로드</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- 첫 화면 -->
+    <section class="hero" id="hero">
+      <div class="hero-copy">
+        <p class="eyebrow rise">macOS · Windows · 무료</p>
+        <h1 class="display rise">노치가<br><span class="tint">말랑해졌다.</span></h1>
+        <p class="lede rise">알림, AI 작업 완료, 충전, 스크린샷까지. <br class="wide">맥북 노치가 살아 있는 다이나믹 아일랜드가 됩니다.</p>
+        <div class="cta rise">
+          <a class="pill" href="#download">다운로드</a>
+          <a class="link-arrow" href="https://youtu.be/bSZQH6v812w" target="_blank" rel="noopener">소개 영상 보기</a>
+        </div>
+      </div>
+      <div class="hero-device rise" id="hero-device">
+        <div class="device">
+          <div class="screen" id="hero-screen">
+            <div class="stage" id="hero-stage">
+              <div class="menubar" aria-hidden="true">
+                <span class="apple"></span><b>Finder</b><span>파일</span><span>편집</span><span>보기</span><span>이동</span>
+                <span class="menubar-right"><span class="mb-dot"></span><span class="mb-dot"></span><span class="clock">오후 9:41</span></span>
+              </div>
+              <div class="desk-window" style="left:70px;top:150px;width:430px;height:260px;opacity:.7" aria-hidden="true"></div>
+              <div class="desk-window" style="left:540px;top:200px;width:300px;height:200px;opacity:.55" aria-hidden="true"></div>
+              <canvas class="edge" aria-hidden="true"></canvas>
+              <div class="notch" id="hero-notch" tabindex="0" role="button" aria-label="노치. 올리거나 누르면 펼쳐져요"><div class="notch-body"></div></div>
+            </div>
+          </div>
+          <div class="device-base" aria-hidden="true"></div>
+        </div>
+        <p class="hint">노치에 마우스를 올려 보세요</p>
+      </div>
+    </section>
+
+    <!-- 스크롤을 따라가는 하루 -->
+    <section class="story" id="story">
+      <div class="story-sticky">
+        <div class="story-copy" aria-live="polite">
+          <div class="story-step" data-step="0">
+            <p class="eyebrow">알림</p>
+            <h2 class="headline">알림이 노치 옆에<br>톡, 쌓여요.</h2>
+            <p class="body">메시지, Slack, 카카오톡. 앱 아이콘이 튀어나오고 Dock처럼 배지가 붙어요.</p>
+          </div>
+          <div class="story-step" data-step="1">
+            <p class="eyebrow">충전</p>
+            <h2 class="headline">충전기를 꽂으면,<br>번개 한 번.</h2>
+            <p class="body">배터리 퍼센트가 양옆으로 나왔다가 조용히 접혀요.</p>
+          </div>
+          <div class="story-step" data-step="2">
+            <p class="eyebrow">AI 작업 완료</p>
+            <h2 class="headline">AI가 일을 끝내면,<br><span class="tint">노치가 먼저</span> 알아요.</h2>
+            <p class="body">노치가 말랑하게 늘어나고, 화면 가장자리까지 그 앱 색으로 빛나요.</p>
+            <div class="agent-picker" role="radiogroup" aria-label="미리 볼 AI 도구">
+              <button type="button" role="radio" aria-checked="true" data-agent="claude"><img src="img/claude.png" alt="">Claude Code</button>
+              <button type="button" role="radio" aria-checked="false" data-agent="cursor"><img src="img/cursor.png" alt="">Cursor</button>
+              <button type="button" role="radio" aria-checked="false" data-agent="codex"><img src="img/codex.png" alt="">Codex</button>
+              <button type="button" role="radio" aria-checked="false" data-agent="kiro"><img src="img/kiro.png" alt="">Kiro</button>
+              <button type="button" role="radio" aria-checked="false" data-agent="antigravity"><img src="img/antigravity.png" alt="">Antigravity</button>
+            </div>
+          </div>
+          <div class="story-step" data-step="3">
+            <p class="eyebrow">답을 기다릴 때</p>
+            <h2 class="headline">물어보면,<br>고를 때까지 열어 둬요.</h2>
+            <p class="body">승인 창이나 질문 카드가 뜨면 주황색 <b>확인</b>이 노치에 남아 있어요.</p>
+          </div>
+          <div class="story-step" data-step="4">
+            <p class="eyebrow">펼치기</p>
+            <h2 class="headline">올리면,<br>오늘이 펼쳐져요.</h2>
+            <p class="body">지금까지 온 알림과 작업이 최신순으로. 누르면 그 앱으로 바로 가요.</p>
+          </div>
+          <div class="story-step" data-step="5">
+            <p class="eyebrow">스크린샷 맡기기</p>
+            <h2 class="headline">찍으면,<br><span class="tint">노치로 쏙.</span></h2>
+            <p class="body">썸네일이 한 번 당겨졌다가 쭉 끌려가 노치에 꽂혀요. 설정에서 켜면 돼요.</p>
+          </div>
+          <div class="story-step" data-step="6">
+            <p class="eyebrow">맡기기 · AirDrop</p>
+            <h2 class="headline">파일은 잠깐,<br>노치에 맡겨 두세요.</h2>
+            <p class="body">끌고 가면 노치가 내려와 놓을 자리를 만들어요. 오른쪽은 맡기기, 왼쪽은 AirDrop.</p>
+          </div>
+        </div>
+
+        <div class="story-device">
+          <div class="device">
+            <div class="screen" id="story-screen">
+              <div class="stage" id="story-stage">
+                <div class="menubar" aria-hidden="true">
+                  <span class="apple"></span><b>Finder</b><span>파일</span><span>편집</span><span>보기</span><span>이동</span>
+                  <span class="menubar-right"><span class="mb-dot"></span><span class="mb-dot"></span><span class="clock">오후 9:41</span></span>
+                </div>
+                <div class="desk-window" style="left:90px;top:130px;width:560px;height:380px" aria-hidden="true"></div>
+                <div class="desk-window" style="left:610px;top:230px;width:380px;height:290px;opacity:.75" aria-hidden="true"></div>
+                <div class="shelf" id="story-shelf" aria-hidden="true"></div>
+                <canvas class="edge" id="story-edge" aria-hidden="true"></canvas>
+                <div class="notch" id="story-notch" aria-hidden="true"><div class="notch-body"></div></div>
+                <div class="shot-thumb" id="story-thumb" aria-hidden="true"><img alt="" src="img/shot-1.jpg"></div>
+                <div class="flyer" id="story-flyer" aria-hidden="true"><img alt="" src="img/shot-1.jpg"></div>
+                <div class="file" id="story-file" aria-hidden="true">
+                  <div class="file-card"><img alt="" src="img/shot-2.jpg"></div>
+                  <span>여행.jpg</span>
+                  <svg class="cursor" viewBox="0 0 24 24"><path d="M5 3l13 9.5-6.2.9 3.6 6.6-2.6 1.4-3.6-6.7L5 19z" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>
+                </div>
+                <div class="flash" id="story-flash"></div>
+              </div>
+            </div>
+            <div class="device-base" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <ol class="story-dots" aria-hidden="true">
+          <li></li><li></li><li></li><li></li><li></li><li></li><li></li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- AI 도구 -->
+    <section class="chapter" id="agents">
+      <p class="eyebrow fade">함께 쓰는 AI 도구</p>
+      <h2 class="headline fade">연결은 한 번,<br>나머지는 노치가.</h2>
+      <p class="body fade">처음 켤 때 한 번 누르면 쓰고 있는 AI 도구에 알아서 연결돼요. 작업이 끝나거나 답을 기다리면 노치가 바로 알려 줘요.</p>
+      <ul class="tools fade" aria-label="지원하는 AI 도구">
+        <li><img src="img/claude.png" alt=""><span>Claude Code</span></li>
+        <li><img src="img/cursor.png" alt=""><span>Cursor</span></li>
+        <li><img src="img/codex.png" alt=""><span>Codex</span></li>
+        <li><img src="img/kiro.png" alt=""><span>Kiro</span></li>
+        <li><img src="img/antigravity.png" alt=""><span>Antigravity</span></li>
+      </ul>
+    </section>
+
+    <!-- 인트로 -->
+    <section class="chapter" id="intro">
+      <p class="eyebrow fade">인트로</p>
+      <h2 class="headline fade">켤 때마다,<br>노치가 인사해요.</h2>
+      <p class="body fade">좌우로 톡 내밀었다가 아래로 꾹, 로고로 벌어져요. 설정에서 고를 수 있어요.</p>
+      <div class="intro-card fade">
+        <video id="intro-video" src="media/intro-mochi.mp4" poster="media/intro-poster.jpg" muted loop playsinline preload="none" aria-label="앱을 켤 때 노치가 인사하는 모습"></video>
+        <span class="intro-notch" aria-hidden="true"></span>
+      </div>
+      <div class="segmented small fade" role="tablist" aria-label="인트로 고르기" id="intro-tabs">
+        <span class="segmented-thumb"></span>
+        <button role="tab" aria-selected="true" data-src="media/intro-mochi.mp4">모찌</button>
+        <button role="tab" aria-selected="false" data-src="media/intro-taffy.mp4">늘리기</button>
+      </div>
+    </section>
+
+    <!-- 다운로드 -->
+    <section class="chapter download" id="download" aria-labelledby="download-title">
+      <img class="download-icon fade" src="img/icon.png" alt="" width="112" height="112">
+      <h2 class="headline fade" id="download-title">지금 노치를<br>말랑하게.</h2>
+      <p class="body center fade">무료이고, 오픈 소스예요. <span id="version-label"></span></p>
+
+      <div class="segmented fade" role="tablist" aria-label="운영체제" id="os-tabs">
+        <span class="segmented-thumb" aria-hidden="true"></span>
+        <button type="button" role="tab" aria-selected="true" aria-controls="panel-mac" id="tab-mac">macOS</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="panel-win" id="tab-win" tabindex="-1">Windows</button>
+      </div>
+
+      <div class="os-panels fade" id="os-panels">
+        <div class="os-panel" id="panel-mac" role="tabpanel" aria-labelledby="tab-mac">
+          <a class="pill pill-large" href="https://github.com/sleeeppy/mochinotch/releases/latest" data-download="mac">DMG 다운로드</a>
+          <p class="note">macOS 14 Sonoma 이상 · 노치가 없는 맥에서는 화면 위 가운데에 작은 알약으로 떠요.</p>
+          <div class="code">
+            <span class="code-label">Homebrew</span>
+            <code id="brew-cmd">brew tap sleeeppy/tap &amp;&amp; brew trust --cask sleeeppy/tap/mochinotch &amp;&amp; brew install --cask sleeeppy/tap/mochinotch</code>
+            <button class="copy" type="button" data-copy="brew-cmd">복사</button>
+          </div>
+          <p class="note">Homebrew로 설치하면 처음 열 때 뜨는 경고 없이 바로 열려요.</p>
+        </div>
+
+        <div class="os-panel" id="panel-win" role="tabpanel" aria-labelledby="tab-win" inert>
+          <a class="pill pill-large" href="https://github.com/sleeeppy/mochinotch/releases/latest" data-download="win">Windows 설치 파일 받기</a>
+          <p class="note">Windows 10 이상 · 노치 대신 화면 위쪽에 작게 뜨고, 설정은 트레이 아이콘에서 열어요.</p>
+          <div class="code">
+            <span class="code-label">winget <em>승인 대기 중</em></span>
+            <code id="winget-cmd">winget install sleeeppy.Mochinotch</code>
+            <button class="copy" type="button" data-copy="winget-cmd">복사</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>Mochinotch · GPL-3.0</span>
+      <a href="https://github.com/sleeeppy/mochinotch" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/sleeeppy/mochinotch/releases" target="_blank" rel="noopener">릴리즈 노트</a>
+      <a href="https://github.com/sleeeppy/mochinotch#readme" target="_blank" rel="noopener">사용 방법</a>
+    </div>
+  </footer>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-bolt" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M13.4 2.6 5.6 13.2c-.4.6 0 1.3.7 1.3h4.5l-1.3 6.6c-.2.9.9 1.4 1.4.6l7.6-10.6c.4-.6 0-1.3-.7-1.3h-4.4l1.4-6.6c.2-.9-.9-1.4-1.4-.6Z"/>
+    </symbol>
+    <symbol id="i-airdrop" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M7.8 16.2a6 6 0 1 1 8.4 0M5 19a10 10 0 1 1 14 0M10.3 13.6a2.4 2.4 0 1 1 3.4 0"/>
+    </symbol>
+    <symbol id="i-tray" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 3.5c.6 0 1 .4 1 1v6.1l1.8-1.8a1 1 0 1 1 1.4 1.4l-3.5 3.5a1 1 0 0 1-1.4 0l-3.5-3.5a1 1 0 1 1 1.4-1.4l1.8 1.8V4.5c0-.6.4-1 1-1ZM4 14.5c0-.6.4-1 1-1h2.6c.5 0 .9.3 1 .8l.3 1.2h6.2l.3-1.2c.1-.5.5-.8 1-.8H19c.6 0 1 .4 1 1v3.5c0 1.4-1.1 2.5-2.5 2.5h-11A2.5 2.5 0 0 1 4 18v-3.5Z"/>
+    </symbol>
+  </svg>
+
+  <script src="main.js" type="module"></script>
+</body>
+</html>
