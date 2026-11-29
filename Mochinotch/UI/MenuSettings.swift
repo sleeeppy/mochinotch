@@ -41,6 +41,17 @@ struct SettingsView: View {
                     model.setShelfOnLeft(!model.shelfOnLeft)
                 }
                 SettingsDivider()
+                SwitchRow(
+                    title: model.text(.shotTitle),
+                    subtitle: !model.keepsScreenshots
+                        ? model.text(.shotOff)
+                        : model.screenshotAccessDenied ? model.text(.shotDenied) : model.text(.shotOn),
+                    isOn: model.keepsScreenshots
+                ) {
+                    model.setKeepsScreenshots(!model.keepsScreenshots)
+                    if model.screenshotAccessDenied { model.openFolderAccessSettings() }
+                }
+                SettingsDivider()
                 SettingsRow(
                     title: model.text(.introTitle),
                     subtitle: model.pendingIntroPreview == nil ? model.text(.introIdle) : model.text(.introPreview)

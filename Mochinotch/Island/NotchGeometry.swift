@@ -125,7 +125,8 @@ struct IslandMetrics: Equatable {
         peekSlots: Int = 0,
         agentSlots: Int = 0,
         settingsHeight: CGFloat? = nil,
-        listHeight: CGFloat? = nil
+        listHeight: CGFloat? = nil,
+        wideEars: Bool = false
     ) -> IslandMetrics {
         let cameraW = notch.cameraWidth
         let cameraH = max(notch.anchorHeight, 28)
@@ -151,7 +152,8 @@ struct IslandMetrics: Equatable {
 
         case .compact:
             // 높이와 모서리는 노치 그대로 두고 옆으로만 늘린다.
-            let ear: CGFloat = 112
+            // 기기 이름과 좌우·케이스 배터리를 다 보여 줄 때는 귀를 더 뻗는다.
+            let ear: CGFloat = wideEars ? wideEar : 112
             if notch.hasNotch {
                 return fill(
                     width: cameraW + ear * 2 + notchShoulder * 2,
@@ -162,7 +164,8 @@ struct IslandMetrics: Equatable {
                     camera: cameraW
                 )
             }
-            return fill(width: 300 + notchShoulder * 2, height: 34, radius: notchRadius, shoulder: notchShoulder, ear: 150, camera: 0)
+            let flatEar: CGFloat = wideEars ? wideEar + 26 : 150
+            return fill(width: flatEar * 2 + notchShoulder * 2, height: 34, radius: notchRadius, shoulder: notchShoulder, ear: flatEar, camera: 0)
 
         case .expanded:
             let header: CGFloat = notch.hasNotch ? cameraH + 44 : 58
@@ -212,6 +215,8 @@ struct IslandMetrics: Equatable {
         return peekInset * 2 + notchShoulder + count * peekIcon + (count - 1) * spacing
     }
 
+    static let wideEar: CGFloat = 156
+
     /// 실제 노치 아래 모서리에 가까운 반경.
     private static let notchRadius: CGFloat = 10
     private static let notchShoulder: CGFloat = 6
@@ -244,8 +249,8 @@ struct IslandMetrics: Equatable {
     static func canvas(notch: NotchInfo) -> CGRect {
         guard notch.screenFrame.width > 0 else { return .zero }
         let plates: [IslandPresentation] = [.idle, .compact, .expanded]
-        let widest = plates
-            .map { resolve(notch: notch, presentation: $0, rowCount: 0, peekSlots: maxPeekSlots, agentSlots: maxPeekSlots) }
+        let widest = (plates.map { resolve(notch: notch, presentation: $0, rowCount: 0, peekSlots: maxPeekSlots, agentSlots: maxPeekSlots) }
+            + [resolve(notch: notch, presentation: .compact, rowCount: 0, wideEars: true)])
             .map { ($0.width / 2 + abs($0.shift)) * 2 }
             .max() ?? 0
         let width = widest + shadowMargin * 2

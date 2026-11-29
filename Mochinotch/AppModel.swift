@@ -125,6 +125,10 @@ final class AppModel {
     private(set) var playsScreenEffect = UserDefaults.standard.object(forKey: AppModel.screenEffectKey) as? Bool ?? true
     /// 끄면 AirDrop이 왼쪽, 맡기기가 오른쪽. 켜면 둘이 자리를 바꾼다.
     private(set) var shelfOnLeft = UserDefaults.standard.bool(forKey: AppModel.shelfSideKey)
+    /// 켜면 새 스크린샷이 오른쪽 아래에서 날아와 맡기기에 붙는다. 처음에는 꺼져 있다.
+    private(set) var keepsScreenshots = UserDefaults.standard.bool(forKey: AppModel.screenshotShelfKey)
+    /// 스크린샷 폴더를 읽지 못했다. 데스크탑 같은 폴더는 macOS가 한 번 허락을 받는다.
+    private(set) var screenshotAccessDenied = false
     /// 노치에 보이는 말. 맥 언어와 따로다.
     private(set) var language = AppLanguage.stored
     /// GitHub 최신 릴리즈가 이 앱보다 새로울 때.
@@ -192,10 +196,16 @@ final class AppModel {
     private(set) var shelfRefusalToken = 0
     private(set) var shelfRefusalShowing = false
     private var shelfRefusalTask: Task<Void, Never>?
+    /// 스크린샷이 막 맡기기에 들어왔다. 사진이 한 번 더 내려와 인사하고 올라간다.
+    private(set) var shelfGreetToken = 0
+    /// 날아가는 중인 스크린샷. 같은 파일을 두 번 날리지 않는다.
+    private var flyingScreenshots: Set<URL> = []
     private var clearTask: Task<Void, Never>?
     /// 지우기 직후 높이를 잠깐 유지한다. 글자가 사라진 뒤에 모양이 따라 줄어든다.
     private var frozenRows: Int?
     private let power = PowerMonitor()
+    private let screenshots = ScreenshotWatcher()
+    private let devices = DeviceMonitor()
     private let server = EventServer()
     private let notifications = NotificationWatcher()
     private var panel: IslandPanelController?
@@ -243,7 +253,8 @@ final class AppModel {
             peekSlots: noticeGroups.count,
             agentSlots: agentEarSuppressed ? 0 : agentGroups.count,
             settingsHeight: showsSettings || showsSetup || showsReleaseNotes ? settingsHeight : nil,
-            listHeight: frozenRows != nil ? frozenListHeight : (activities.isEmpty ? nil : listHeight)
+            listHeight: frozenRows != nil ? frozenListHeight : (activities.isEmpty ? nil : listHeight),
+            wideEars: featured?.isDevice == true
         )
     }
 
@@ -353,6 +364,20 @@ final class AppModel {
             self?.handlePower(event)
         }
         power.start()
+
+        screenshots.onCapture = { [weak self] shot in
+            self?.handleScreenshot(shot)
+        }
+        screenshots.onAccessChange = { [weak self] denied in
+            self?.screenshotAccessDenied = denied
+        }
+        if keepsScreenshots { screenshots.start() }
+
+        devices.onEvent = { [weak self] event in
+            self?.handleDevice(event)
+        }
+        // AirPods·블루투스 기기가 붙거나 떨어지면 노치에 잠깐 알린다. 설정 없이 늘 켜 둔다.
+        devices.start()
 
         server.onEvent = { [weak self] event in
             self?.ingest(event)
@@ -478,6 +503,7 @@ final class AppModel {
     private static let introStudyKey = "introStudy"
     private static let screenEffectKey = "playsScreenEffect"
     private static let shelfSideKey = "shelfOnLeft"
+    private static let screenshotShelfKey = "keepsScreenshots"
     private static let setupDoneKey = "setupDone"
     func setIntro(_ study: IntroStudy) {
         introStudy = study
@@ -497,6 +523,23 @@ final class AppModel {
     func setShelfOnLeft(_ enabled: Bool) {
         shelfOnLeft = enabled
         UserDefaults.standard.set(enabled, forKey: Self.shelfSideKey)
+    }
+
+    func setKeepsScreenshots(_ enabled: Bool) {
+        keepsScreenshots = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.screenshotShelfKey)
+        if enabled {
+            screenshots.start()
+            screenshotAccessDenied = screenshots.accessDenied
+        } else {
+            screenshots.stop()
+            screenshotAccessDenied = false
+        }
+    }
+
+    /// 폴더 접근을 막아 둔 경우. 파일 및 폴더 설정을 연다.
+    func openFolderAccessSettings() {
+        openPrivacyPane("Privacy_FilesAndFolders")
     }
 
     func setLanguage(_ language: AppLanguage) {
@@ -1833,6 +1876,100 @@ struct ReleaseNotes: Equatable {
         return shape
     }
 
+    private func handleDevice(_ event: DeviceEvent) {
+        guard !isQuitting else { return }
+        switch event {
+        case .connected(let info):
+            chargePulse += 1
+            present(IslandActivity(
+                id: UUID(),
+                payload: .device(address: info.address, name: info.name, kind: info.kind, connected: true, battery: info.battery),
+                createdAt: Date(),
+                keepsHistory: true
+            ), seconds: 3.6)
+        case .disconnected(let info):
+            present(IslandActivity(
+                id: UUID(),
+                payload: .device(address: info.address, name: info.name, kind: info.kind, connected: false, battery: nil),
+                createdAt: Date(),
+                keepsHistory: true
+            ), seconds: 2.4)
+        case .battery(let address, let battery):
+            // 방금 띄운 연결 알림에 배터리를 채운다. 오래된 줄은 건드리지 않는다.
+            guard let index = activities.firstIndex(where: { activity in
+                guard case .device(let existing, _, _, true, _) = activity.payload else { return false }
+                return existing == address && Date().timeIntervalSince(activity.createdAt) < 60
+            }), case .device(_, let name, let kind, _, _) = activities[index].payload else { return }
+            withAnimation(.snappy(duration: 0.3)) {
+                activities[index].payload = .device(address: address, name: name, kind: kind, connected: true, battery: battery)
+            }
+        }
+    }
+
+    /// 새 스크린샷을 오른쪽 아래 썸네일 자리에서 노치 아래로 날린다. 손으로 맡긴 파일만으로 꽉 찼으면 받지 않는다.
+    private func handleScreenshot(_ shot: CapturedScreenshot) {
+        guard keepsScreenshots, !isQuitting,
+              !flyingScreenshots.contains(shot.url),
+              !shelf.contains(where: { $0.url == shot.url }) else { return }
+        if shelfFull, !shelf.contains(where: \.isScreenshot) {
+            refuseShelf()
+            return
+        }
+        flyingScreenshots.insert(shot.url)
+        let url = shot.url
+        Task { [weak self] in
+            let image = await Task.detached(priority: .userInitiated) {
+                ScreenshotFlight.thumbnail(url, maxPixel: 520)
+            }.value
+            self?.launchScreenshot(url, image: image)
+        }
+    }
+
+    private func launchScreenshot(_ url: URL, image: NSImage?) {
+        let screen = NSScreen.screens.first { $0.frame == notch.screenFrame }
+        guard let image, let screen, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            landScreenshot(url, preview: image)
+            return
+        }
+        let aspect = image.size.height > 0 ? image.size.width / image.size.height : 1.6
+        let start = ScreenshotFlight.thumbnailRect(in: screen, aspect: aspect)
+        // 맡기기 맨 앞 사진 자리. 맡기기가 숨어 있으면 노치 뒤로 끝까지 들어간다.
+        // 맡기기가 비어 있어도 이 사진이 들어가면 보인다. 비었다는 것만 빼고 따진다.
+        let shelfWillShow = fileDrag == nil && presentation != .expanded && introShape == nil
+        let reach = shelfWillShow ? ShelfLayout.peek : -4
+        let end = CGPoint(
+            x: notch.centerX - screen.frame.minX,
+            y: metrics.height - ShelfLayout.card / 2 + reach
+        )
+        ScreenshotFlight.shared.fly(image: image, on: screen.frame, start: start, end: end) { [weak self] in
+            // 날아온 사진은 이미 노치에 꽂히며 튕겼다. 인사는 한 번만 한다.
+            self?.landScreenshot(url, preview: image, greets: false)
+        }
+    }
+
+    private func landScreenshot(_ url: URL, preview: NSImage?, greets: Bool = true) {
+        flyingScreenshots.remove(url)
+        guard keepsScreenshots, !isQuitting, !shelf.contains(where: { $0.url == url }) else { return }
+        var evicted: [URL] = []
+        if shelfFull, let oldest = shelf.firstIndex(where: \.isScreenshot) {
+            evicted.append(shelf[oldest].url)
+        }
+        if shelfFull, evicted.isEmpty {
+            refuseShelf()
+            return
+        }
+        var item = ShelfItem(url: url, thumbnail: preview)
+        item.isScreenshot = true
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
+            shelf.removeAll { evicted.contains($0.url) }
+            shelf.append(item)
+        }
+        ShelfPreview.shared.drop(evicted)
+        if greets { shelfGreetToken += 1 }
+        loadThumbnail(for: item)
+        panel?.updateMouse()
+    }
+
     private func handlePower(_ event: PowerEvent) {
         switch event {
         case .plugged(let percent):
@@ -2079,6 +2216,7 @@ struct ReleaseNotes: Equatable {
         guard !items.isEmpty else { return }
         panel?.dragOut(items.map(\.url), images: items.map(\.thumbnail)) { [weak self] delivered in
             guard let self, delivered else { return }
+            ShelfPreview.shared.drop(items.map(\.url))
             withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) {
                 self.shelf.removeAll { ids.contains($0.id) }
                 if self.shelf.isEmpty { self.shelfOpen = false }
@@ -2088,6 +2226,7 @@ struct ReleaseNotes: Equatable {
     }
 
     func clearShelf() {
+        ShelfPreview.shared.drop(shelf.map(\.url))
         withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) {
             shelf.removeAll()
             shelfOpen = false
@@ -2095,6 +2234,39 @@ struct ReleaseNotes: Equatable {
             shelfFocus = nil
         }
         panel?.updateMouse()
+    }
+
+    /// 한 장만 뺀다. 파일 자체는 그대로 둔다.
+    func removeFromShelf(_ id: ShelfItem.ID) {
+        guard let item = shelf.first(where: { $0.id == id }) else { return }
+        ShelfPreview.shared.drop([item.url])
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+            shelf.removeAll { $0.id == id }
+            if shelf.isEmpty {
+                shelfOpen = false
+                shelfApproach = 0
+                shelfFocus = nil
+            }
+        }
+        panel?.updateMouse()
+    }
+
+    /// 누르면 훑어보기. 맡긴 파일을 모두 넘겨 보며 화살표로 옮길 수 있다.
+    func previewShelf(_ id: ShelfItem.ID) {
+        // 보이는 순서는 맨 앞 사진이 마지막이다. 훑어보기는 앞 사진부터 보여 준다.
+        let ordered = Array(shelf.reversed())
+        guard let index = ordered.firstIndex(where: { $0.id == id }) else { return }
+        ShelfPreview.shared.show(ordered.map(\.url), selecting: index)
+    }
+
+    func openShelfFile(_ id: ShelfItem.ID) {
+        guard let item = shelf.first(where: { $0.id == id }) else { return }
+        NSWorkspace.shared.open(item.url)
+    }
+
+    func revealShelfFile(_ id: ShelfItem.ID) {
+        guard let item = shelf.first(where: { $0.id == id }) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
     }
 
     /// 노치 아래에 있으면 사진을 조금씩 내리고, 가로로 가장 가까운 장을 고른다.
