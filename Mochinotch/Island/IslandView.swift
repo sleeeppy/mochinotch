@@ -96,50 +96,52 @@ private struct ShelfTuck: View {
         let visible = model.shelfVisible
         let open = visible && model.shelfOpen
         let approach = visible ? model.shelfApproach : 0
+        // 벌려 놓은 뒤에는 커서를 X 버튼 쪽으로 옮겨도 카드가 크기를 바꾸거나 도망가지 않게 고정한다.
+        let activeApproach: CGFloat = open ? 1 : approach
         let items = Array(model.shelf.suffix(ShelfLayout.maxCards))
         // 근처에 오면 조금 내려오고, 사진 위에 오면 끝까지 벌어진다.
         let reach = visible
             ? ShelfLayout.peek + (open ? ShelfLayout.openPeek - ShelfLayout.peek : approach * 14)
             : -4
-        let spread: CGFloat = open ? 2.6 : 1 + approach * 0.85
-        let baseScale = 1 + approach * 0.14 + (open ? 0.06 : 0)
+        let spread: CGFloat = open ? 2.85 : 1 + approach * 0.85
+        let baseScale = 1 + activeApproach * 0.14 + (open ? 0.1 : 0)
         let card = ShelfLayout.card
-        let tilt = open ? 1.6 : 1 + approach * 0.4
+        let cardVisual = open ? card * baseScale : card
+        let tilt = open ? 1.5 : 1 + approach * 0.4
         // 배지는 보이는 아랫단에 걸치고, 벌리면 사진 옆 가운데로 내려온다.
-        let badgeY = open ? card / 2 - ShelfBadge.size / 2 : card - reach / 2 - 6
+        let badgeY = open ? cardVisual / 2 - ShelfBadge.size / 2 : card - reach / 2 - 6
         // 기울어진 사진은 각도만큼 옆으로 넓어진다. 양쪽 배지가 같은 틈을 두도록 바깥 사진의 실제 끝에서 잰다.
         let leftEdge = items.count > 1
-            ? -Self.fan[1].x * spread + Self.halfWidth(card, degrees: Self.fan[1].angle * tilt)
-            : Self.halfWidth(card, degrees: Self.fan[0].angle * tilt)
+            ? -Self.fan[1].x * spread + Self.halfWidth(cardVisual, degrees: Self.fan[1].angle * tilt)
+            : Self.halfWidth(cardVisual, degrees: Self.fan[0].angle * tilt)
         let rightEdge = items.count > 2
-            ? Self.fan[2].x * spread + Self.halfWidth(card, degrees: Self.fan[2].angle * tilt)
-            : Self.halfWidth(card, degrees: Self.fan[0].angle * tilt)
-        let gap: CGFloat = open ? 5 : 0
+            ? Self.fan[2].x * spread + Self.halfWidth(cardVisual, degrees: Self.fan[2].angle * tilt)
+            : Self.halfWidth(cardVisual, degrees: Self.fan[0].angle * tilt)
+        let gap: CGFloat = open ? 8 : 0
         // 키프레임 클로저는 메인 액터 밖에서 돈다. 환경 값은 지역 상수로 넘긴다.
         let still = reduceMotion
 
         ZStack(alignment: .top) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let slot = min(items.count - 1 - index, Self.fan.count - 1)
-                let focused = model.shelfFocus == index && approach > 0
-                let scale = baseScale * (focused ? 1.22 : 1)
+                let focused = !open && model.shelfFocus == index && approach > 0
                 let lifted = open && hoveredCard == item.id
+                let scale = baseScale * (focused ? 1.22 : (lifted ? 1.04 : 1))
                 ShelfCard(item: item, grabbed: model.shelfGrabsAll)
                     .overlay(alignment: .bottomTrailing) {
                         ShelfRemoveButton {
                             hoveredCard = nil
                             model.removeFromShelf(item.id)
                         }
-                        .offset(x: 6, y: 6)
+                        .offset(x: 4, y: 4)
                         .opacity(lifted && !model.shelfGrabsAll ? 1 : 0)
                         .scaleEffect(lifted ? 1 : 0.6)
-                        .allowsHitTesting(lifted)
-                        .animation(.spring(response: 0.26, dampingFraction: 0.72), value: lifted)
+                        .allowsHitTesting(lifted && !model.shelfGrabsAll)
+                        .animation(.spring(response: 0.22, dampingFraction: 0.76), value: lifted)
                     }
-                    .scaleEffect(scale * (lifted ? 1.05 : 1), anchor: .top)
-                    .rotationEffect(.degrees(Self.fan[slot].angle * tilt * (focused || lifted ? 0.4 : 1)))
-                    .offset(x: Self.fan[slot].x * spread, y: focused ? 6 + approach * 8 : 0)
-                    .zIndex(focused || lifted ? 4 : Double(index) * 0.1)
+                    // 모서리 X 버튼으로 커서를 옮겨도 카드 hover가 끊기지 않게 주변 여백까지 함께 잡는다.
+                    .padding(8)
+                    .contentShape(Rectangle())
                     .onHover { inside in
                         if inside {
                             hoveredCard = item.id
@@ -147,6 +149,11 @@ private struct ShelfTuck: View {
                             hoveredCard = nil
                         }
                     }
+                    .padding(-8)
+                    .scaleEffect(scale, anchor: .top)
+                    .rotationEffect(.degrees(Self.fan[slot].angle * tilt * (focused || lifted ? 0.35 : 1)))
+                    .offset(x: Self.fan[slot].x * spread, y: focused ? 6 + approach * 8 : 0)
+                    .zIndex(focused || lifted ? 4 : Double(index) * 0.1)
                     .onTapGesture {
                         model.previewShelf(item.id)
                     }
@@ -263,9 +270,9 @@ private struct ShelfRemoveButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark")
-                .font(.system(size: 6.5, weight: .heavy))
+                .font(.system(size: 7.5, weight: .heavy))
                 .foregroundStyle(hovered ? Color.white : Color.black.opacity(0.78))
-                .frame(width: 14, height: 14)
+                .frame(width: 16, height: 16)
                 .background(Circle().fill(hovered ? IslandColor.danger : Color.white))
                 .overlay(Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)

@@ -27,7 +27,7 @@ enum FileDropTarget: Equatable, Hashable {
 /// 노치에 잠깐 맡겨 둔 파일. 앱을 끄면 비운다.
 struct ShelfItem: Identifiable, Equatable {
     let id = UUID()
-    let url: URL
+    var url: URL
     var thumbnail: NSImage?
     /// 스크린샷 맡기기가 스스로 넣은 장. 꽉 차면 이것부터 밀어낸다. 손으로 맡긴 파일은 건드리지 않는다.
     var isScreenshot = false
@@ -432,6 +432,7 @@ struct IslandActivity: Identifiable, Equatable {
         case "notifications": return L10n.text(.permNotifications, language)
         case "accessibility": return L10n.text(.permAccessibility, language)
         case "screen": return L10n.text(.permScreen, language)
+        case "bluetooth": return L10n.text(.permBluetooth, language)
         case "agents": return L10n.text(.agentsTitle, language)
         default: return key
         }
