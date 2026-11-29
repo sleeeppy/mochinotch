@@ -1,20 +1,23 @@
 <p align="center">
-  <a href="../README.md">한국어</a> · <a href="README.en.md">English</a> · <b>日本語</b> · <a href="README.zh.md">中文</a>
-</p>
-
-<p align="center">
-  <a href="https://mochinotch.vercel.app/"><b>公式サイト</b></a> · <a href="https://mochinotch.vercel.app/#download">macOS・Windows 版のダウンロード</a> · <a href="https://github.com/sleeeppy/mochinotch/releases/tag/v1.0.0">1.0.0 リリースノート（韓国語）</a>
-</p>
-
-<p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="images/hero.png" alt="Mochinotch。閉じたノッチの左に Cursor の作業完了、右に Slack とメッセージのバッジが出ている様子">
   </a>
 </p>
 
 <p align="center">
-  MacBook のノッチを、やわらかいダイナミックアイランドに。<br>
-  充電、通知、AI エージェントの作業完了をノッチでそのまま見ます。
+  <a href="https://mochinotch.vercel.app/#download"><picture><source media="(prefers-color-scheme: dark)" srcset="images/buttons/mac-ja-dark.png"><img src="images/buttons/mac-ja-light.png" height="44" alt="macOS 版をダウンロード"></picture></a>
+  <a href="https://mochinotch.vercel.app/#download"><picture><source media="(prefers-color-scheme: dark)" srcset="images/buttons/win-ja-dark.png"><img src="images/buttons/win-ja-light.png" height="44" alt="Windows 版をダウンロード"></picture></a>
+  <a href="https://mochinotch.vercel.app/"><img src="images/buttons/web-ja.png" height="44" alt="公式サイトでプレビュー"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sleeeppy/mochinotch/releases/latest"><img src="https://img.shields.io/github/v/release/sleeeppy/mochinotch?style=flat-square&label=release&color=8f7bff" alt="最新リリース"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black?style=flat-square" alt="macOS 14 以降">
+  <a href="../LICENSE"><img src="https://img.shields.io/github/license/sleeeppy/mochinotch?style=flat-square&color=555" alt="GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">한국어</a> · <a href="README.en.md">English</a> · <b>日本語</b> · <a href="README.zh.md">中文</a>
 </p>
 
 ---
@@ -36,6 +39,12 @@
 <p align="center">
   <img src="images/charge.gif" width="500" alt="充電器を挿すとノッチに充電 82% が出る">
 </p>
+<br/>
+
+### AirPods や Bluetooth デバイスがつながると
+
+デバイスがつながったり切れたりすると、ノッチが知らせます。AirPods がバッテリー情報を送ると、左右のイヤホンとケースの残量も表示します。
+
 <br/>
 
 ### AI の作業が終わると
@@ -72,6 +81,14 @@ Claude や Codex が承認や質問を出すと、ノッチにオレンジの**�
 ### ファイルをしばらくノッチに預けます
 
 ファイルをドラッグして近づけると、ノッチが下がって置く場所を作ります。右の**預ける**に置くと、写真の下がノッチの下から少し顔を出します。左右は設定で入れ替えられます。<br/>
+
+**設定 → スクリーンショットを預ける**をオンにすると、撮った瞬間に右下のサムネイルがノッチまで引っぱられて刺さります。システムのサムネイルは同時に消え、スクリーンショットは保存フォルダではなくノッチに預けられます。必要な場所へドラッグするだけです。いっぱいになると、いちばん古いスクリーンショットから外れます。
+
+- **クリック**: クイックルックで大きく見ます。
+- **マウスを乗せて X**: そのカードだけがノッチへすっと戻ります。ファイルは消えません。
+- **⌘ を押したまま X**: X が赤くなり、押すと預けたカードをすべて空にします。
+- **⌘ を押したままドラッグ**: 預けたファイルをまとめて取り出します。
+- **右クリック**: ファイルを開く、Finder で表示、ノッチから外す。
 
 <p align="center">
   <img src="images/shelf.gif" width="720" alt="写真を預けるに置くとノッチの下から出て、マウスを乗せると広がり、一枚をウィンドウへドラッグする">
@@ -115,6 +132,7 @@ Claude や Codex が承認や質問を出すと、ノッチにオレンジの**�
 - **権限 · AI 接続**: 最初に出る権限設定を再び開きます。まだオフの項目がいくつあるか分かります。
 - **使い方**: 一番下のバージョンの隣にあります。押すとこのページが開きます。
 - **預けるを左に**: オンにすると預けるが左、AirDrop が右です。オフはその逆です。
+- **スクリーンショットを預ける**: 新しいスクリーンショットが保存フォルダではなくノッチの預けるに入ります。最初はオフです。右下のサムネイルを見つけるために**画面収録**の権限が必要です。
 - **言語**: 한국어、日本語、English、中文 から選びます。ノッチの言葉はすぐに変わります。
 
 ---

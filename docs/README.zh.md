@@ -1,20 +1,23 @@
 <p align="center">
-  <a href="../README.md">한국어</a> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <b>中文</b>
-</p>
-
-<p align="center">
-  <a href="https://mochinotch.vercel.app/"><b>官方网站</b></a> · <a href="https://mochinotch.vercel.app/#download">下载 macOS 或 Windows 版</a> · <a href="https://github.com/sleeeppy/mochinotch/releases/tag/v1.0.0">1.0.0 更新说明（韩语）</a>
-</p>
-
-<p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="images/hero.png" alt="Mochinotch。收起的刘海左边显示 Cursor 任务完成，右边显示 Slack 和信息的角标">
   </a>
 </p>
 
 <p align="center">
-  把 MacBook 的刘海变成柔软的灵动岛。<br>
-  充电、通知和 AI 任务完成，都直接显示在刘海上。
+  <a href="https://mochinotch.vercel.app/#download"><picture><source media="(prefers-color-scheme: dark)" srcset="images/buttons/mac-zh-dark.png"><img src="images/buttons/mac-zh-light.png" height="44" alt="下载 macOS 版"></picture></a>
+  <a href="https://mochinotch.vercel.app/#download"><picture><source media="(prefers-color-scheme: dark)" srcset="images/buttons/win-zh-dark.png"><img src="images/buttons/win-zh-light.png" height="44" alt="下载 Windows 版"></picture></a>
+  <a href="https://mochinotch.vercel.app/"><img src="images/buttons/web-zh.png" height="44" alt="在官方网站预览"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sleeeppy/mochinotch/releases/latest"><img src="https://img.shields.io/github/v/release/sleeeppy/mochinotch?style=flat-square&label=release&color=8f7bff" alt="最新版本"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black?style=flat-square" alt="macOS 14 及以上">
+  <a href="../LICENSE"><img src="https://img.shields.io/github/license/sleeeppy/mochinotch?style=flat-square&color=555" alt="GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">한국어</a> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <b>中文</b>
 </p>
 
 ---
@@ -36,6 +39,12 @@
 <p align="center">
   <img src="images/charge.gif" width="500" alt="插上充电器时，刘海显示正在充电 82%">
 </p>
+<br/>
+
+### AirPods 或蓝牙设备连接时
+
+设备连接或断开时，刘海会提醒你。AirPods 报告电量后，还会显示左右耳机和充电盒的电量。
+
 <br/>
 
 ### AI 任务结束时
@@ -72,6 +81,14 @@ Claude 或 Codex 弹出批准窗口或问题卡片时，刘海上会打开橙色
 ### 把文件暂时放在刘海
 
 把文件拖向刘海，刘海会往下展开一块放置区。放到右边的**暂存**上，照片下沿会从刘海下面露出来。左右可以在设置里对调。<br/>
+
+打开 **设置 → 暂存截图** 后，截图的那一刻右下角的缩略图会被一把拉进刘海。系统缩略图同时消失，截图会暂存在刘海里，而不是截图文件夹。拖到需要的地方就好。放满时，最早的截图卡片会先移出。
+
+- **点击**：用快速查看放大看。
+- **鼠标移上去点 X**：只把这张卡片收回刘海。文件不会被删除。
+- **按住 ⌘ 点 X**：X 会变红，点下去清空所有卡片。
+- **按住 ⌘ 拖动**：一次拿出所有暂存的文件。
+- **右键**：打开文件、在访达中显示，或从刘海移除。
 
 <p align="center">
   <img src="images/shelf.gif" width="720" alt="两张照片放到暂存后从刘海下露出，鼠标移上去会散开，再把一张拖进窗口">
@@ -115,6 +132,7 @@ Claude 或 Codex 弹出批准窗口或问题卡片时，刘海上会打开橙色
 - **权限 · AI 连接**：重新打开第一次启动时的权限设置，并显示还有几项没打开。
 - **使用方法**：在最下面版本号旁边。点开会打开这一页。
 - **暂存放在左边**：打开后暂存在左、AirDrop 在右。关掉则相反。
+- **暂存截图**：新截图会放进刘海的暂存，而不是截图文件夹。默认关闭。需要**屏幕录制**权限来识别右下角的缩略图。
 - **语言**：在韩语、日语、英语、中文里选择。刘海上的文字会马上切换。
 
 ---

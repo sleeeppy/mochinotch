@@ -1,20 +1,23 @@
 <p align="center">
-  <a href="../README.md">한국어</a> · <b>English</b> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">中文</a>
-</p>
-
-<p align="center">
-  <a href="https://mochinotch.vercel.app/"><b>Official website</b></a> · <a href="https://mochinotch.vercel.app/#download">Download for macOS or Windows</a> · <a href="https://github.com/sleeeppy/mochinotch/releases/tag/v1.0.0">1.0.0 release notes (Korean)</a>
-</p>
-
-<p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="images/hero.png" alt="Mochinotch. The collapsed notch shows a finished Cursor task on the left and Slack and Messages badges on the right">
   </a>
 </p>
 
 <p align="center">
-  A soft Dynamic Island for the MacBook notch.<br>
-  Charging, notifications, and finished AI work show up right on the notch.
+  <a href="https://mochinotch.vercel.app/#download"><picture><source media="(prefers-color-scheme: dark)" srcset="images/buttons/mac-en-dark.png"><img src="images/buttons/mac-en-light.png" height="44" alt="Download for macOS"></picture></a>
+  <a href="https://mochinotch.vercel.app/#download"><picture><source media="(prefers-color-scheme: dark)" srcset="images/buttons/win-en-dark.png"><img src="images/buttons/win-en-light.png" height="44" alt="Download for Windows"></picture></a>
+  <a href="https://mochinotch.vercel.app/"><img src="images/buttons/web-en.png" height="44" alt="Live preview on the website"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sleeeppy/mochinotch/releases/latest"><img src="https://img.shields.io/github/v/release/sleeeppy/mochinotch?style=flat-square&label=release&color=8f7bff" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black?style=flat-square" alt="macOS 14 or later">
+  <a href="../LICENSE"><img src="https://img.shields.io/github/license/sleeeppy/mochinotch?style=flat-square&color=555" alt="GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="../README.md">한국어</a> · <b>English</b> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">中文</a>
 </p>
 
 ---
@@ -36,6 +39,12 @@ A bolt and the battery percent appear on either side of the notch, then fold awa
 <p align="center">
   <img src="images/charge.gif" width="500" alt="Charging at 82% appears on the notch when the charger is plugged in">
 </p>
+<br/>
+
+### When AirPods or Bluetooth devices connect
+
+The notch tells you when a device connects or disconnects. When AirPods report their battery, it shows the left and right buds and the case.
+
 <br/>
 
 ### When AI work finishes
@@ -72,6 +81,14 @@ Notifications, finished work, and charging history stack newest first. Press an 
 ### Keep a file on the notch for a moment
 
 Drag a file toward the notch and it drops down to make a place to drop. Drop it on **Keep** on the right and the bottom of the photo peeks out under the notch. You can swap the two sides in Settings. <br/>
+
+Turn on **Settings → Keep screenshots** and the thumbnail in the bottom-right corner is pulled up into the notch the moment you take a screenshot. The system thumbnail goes away at the same time, and the screenshot stays on the notch instead of your screenshot folder. Drag it wherever you need it. When Keep is full, the oldest screenshot card leaves first.
+
+- **Click**: opens Quick Look.
+- **Hover and press X**: only that card tucks back into the notch. The file is not deleted.
+- **Hold ⌘ and press X**: the X turns red and clears every card.
+- **Hold ⌘ and drag**: takes all kept files out at once.
+- **Right-click**: open the file, show it in Finder, or remove it from the notch.
 
 <p align="center">
   <img src="images/shelf.gif" width="720" alt="Two photos dropped on Keep peek out under the notch, fan open on hover, and one is dragged into a window">
@@ -115,6 +132,7 @@ Press the gear and no separate window appears. The notch grows a little and sett
 - **Permissions · AI**: opens the first-time permission screen again. It shows how many items are still off.
 - **Guide**: next to the version at the bottom. Opens this page.
 - **Keep on the left**: when on, Keep is on the left and AirDrop is on the right. Off is the other way around.
+- **Keep screenshots**: new screenshots go to Keep on the notch instead of your screenshot folder. Off by default. It needs **Screen Recording** to spot the bottom-right thumbnail.
 - **Language**: Korean, Japanese, English, or Chinese. The words on the notch change immediately.
 
 ---
