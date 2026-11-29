@@ -198,13 +198,13 @@ fi
   cd "$work/tap"
   git add -A
   if git diff --cached --quiet; then
-    echo "Homebrew tap은 이미 v$version이에요"
+    echo "Homebrew tap은 이미 v${version}이에요"
   else
     git commit -q -m "mochinotch $version"
     git branch -M main
     git remote get-url origin >/dev/null 2>&1 || git remote add origin "https://github.com/$tap.git"
     git push -q origin main
-    echo "Homebrew tap을 v$version으로 올렸어요"
+    echo "Homebrew tap을 v${version}으로 올렸어요"
   fi
 )
 
