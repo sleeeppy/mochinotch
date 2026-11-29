@@ -2034,16 +2034,18 @@ struct ReleaseNotes: Equatable {
         removeFromShelf(item.id)
     }
 
-    /// 아직 macOS 썸네일이 확정되기 전 숨김 파일(`.스크린샷 ...png`)이면,
-    /// 끌어내거나 열 때 점(`.`)을 뗀 정상 이름 복사본을 만들어 넘겨 준다.
+    /// 아직 macOS 썸네일이 확정되기 전 임시 파일(`TemporaryItems/NSIRD_screencaptureui_*` 또는 숨김 파일)이면,
+    /// 끌어내거나 열 때 사라지지 않는 임시 사본을 만들어 넘겨 준다.
     private func exportableURL(for url: URL) -> URL {
         let name = url.lastPathComponent
-        guard name.hasPrefix(".") else { return url }
-        let cleanName = String(name.dropFirst())
+        let isHidden = name.hasPrefix(".")
+        let isTempItem = url.path.contains("/TemporaryItems/NSIRD_screencapture")
+        guard isHidden || isTempItem else { return url }
+        let cleanName = isHidden ? String(name.dropFirst()) : name
         guard !cleanName.isEmpty else { return url }
-        let finalSibling = url.deletingLastPathComponent().appendingPathComponent(cleanName)
-        if FileManager.default.fileExists(atPath: finalSibling.path) {
-            return finalSibling
+        let finalTarget = ScreenshotWatcher.currentFolder().appendingPathComponent(cleanName)
+        if FileManager.default.fileExists(atPath: finalTarget.path) {
+            return finalTarget
         }
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("mochinotch-shelf", isDirectory: true)
