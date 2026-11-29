@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <a href="https://mochinotch.vercel.app/"><b>公式サイト</b></a> · <a href="https://mochinotch.vercel.app/#download">macOS・Windows 版のダウンロード</a> · <a href="https://github.com/sleeeppy/mochinotch/releases/tag/v1.0.0">1.0.0 リリースノート（韓国語）</a>
+</p>
+
+<p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="images/hero.png" alt="Mochinotch。閉じたノッチの左に Cursor の作業完了、右に Slack とメッセージのバッジが出ている様子">
   </a>
