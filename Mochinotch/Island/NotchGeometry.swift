@@ -82,7 +82,7 @@ enum ShelfLayout {
     /// 마우스를 올려 벌렸을 때 나온 길이.
     static let openPeek: CGFloat = 38
     static let restWidth: CGFloat = 104
-    static let openWidth: CGFloat = 200
+    static let openWidth: CGFloat = 240
     static let maxCards = 3
 }
 

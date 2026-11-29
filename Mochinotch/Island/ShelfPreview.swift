@@ -39,6 +39,17 @@ final class ShelfPreview: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDele
         }
     }
 
+    /// 숨김 임시 스크린샷이 최종 이름으로 바뀌면 훑어보기 주소도 같이 바꾼다.
+    func replace(_ old: URL, with new: URL) {
+        var changed = false
+        for index in urls.indices where urls[index] == old {
+            urls[index] = new
+            changed = true
+        }
+        guard changed, let panel = QLPreviewPanel.shared(), panel.isVisible, panel.dataSource === self else { return }
+        panel.reloadData()
+    }
+
     fileprivate func begin(_ panel: QLPreviewPanel) {
         panel.dataSource = self
         panel.delegate = self

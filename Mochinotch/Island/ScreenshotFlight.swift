@@ -66,6 +66,38 @@ final class ScreenshotFlight {
         return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
+    /// macOS가 지금 띄워 둔 오른쪽 아래 썸네일 창의 실제 위치. 못 찾으면 계산한 자리로 돌아간다.
+    static func liveThumbnailRect(in screen: NSScreen) -> CGRect? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let screenTopLeft = CGRect(
+            x: screen.frame.minX,
+            y: primaryHeight - screen.frame.maxY,
+            width: screen.frame.width,
+            height: screen.frame.height
+        )
+        for info in list {
+            guard let owner = info[kCGWindowOwnerName as String] as? String,
+                  owner.caseInsensitiveCompare("screencaptureui") == .orderedSame,
+                  let raw = info[kCGWindowBounds as String] as? [String: Any],
+                  let bounds = CGRect(dictionaryRepresentation: raw as CFDictionary) else { continue }
+            guard bounds.width >= 40, bounds.width <= 360,
+                  bounds.height >= 30, bounds.height <= 260,
+                  screenTopLeft.contains(CGPoint(x: bounds.midX, y: bounds.midY)),
+                  bounds.midX > screenTopLeft.midX,
+                  bounds.midY > screenTopLeft.midY else { continue }
+            return CGRect(
+                x: bounds.minX - screenTopLeft.minX,
+                y: bounds.minY - screenTopLeft.minY,
+                width: bounds.width,
+                height: bounds.height
+            )
+        }
+        return nil
+    }
+
     /// macOS가 띄우는 떠 있는 썸네일 자리. 화면 오른쪽 아래, 사진 비율 그대로다.
     static func thumbnailRect(in screen: NSScreen, aspect: CGFloat) -> CGRect {
         let visible = screen.visibleFrame

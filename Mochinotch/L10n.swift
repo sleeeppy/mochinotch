@@ -81,6 +81,7 @@ enum L10n {
         case permNotifications, permNotificationsOn, permNotificationsOff
         case permAccessibility, permAccessibilityOn, permAccessibilityOff
         case permScreen, permScreenOn, permScreenPending, permScreenOff
+        case permBluetooth, permBluetoothOn, permBluetoothOff
         case allow, relaunch, remaining, start
         case agentsTitle, agentsMove, agentsMissing, agentsConnected, agentsWillRestart, connect
         case connecting, restarting, alreadyLinked, restartedApps, linked, restartManually, terminalNext
@@ -194,6 +195,9 @@ enum L10n {
             .permScreenOn: "작업이 끝나면 화면 가장자리까지 빛나요",
             .permScreenPending: "켰다면 아래 다시 켜기를 눌러야 적용돼요",
             .permScreenOff: "작업이 끝날 때 화면 가장자리 연출에만 써요",
+            .permBluetooth: "블루투스",
+            .permBluetoothOn: "AirPods와 블루투스 기기 연결이 노치에 떠요",
+            .permBluetoothOff: "AirPods와 블루투스 기기 연결·배터리 표시에 써요",
             .allow: "허용",
             .relaunch: "다시 켜기",
             .remaining: "%d개 남았어요",
@@ -325,6 +329,9 @@ enum L10n {
             .permScreenOn: "作業が終わると画面の縁まで光ります",
             .permScreenPending: "オンにしたら、下の「再起動」を押すと適用されます",
             .permScreenOff: "作業完了時の画面の縁の演出にだけ使います",
+            .permBluetooth: "Bluetooth",
+            .permBluetoothOn: "AirPods や Bluetooth 機器の接続がノッチに出ます",
+            .permBluetoothOff: "AirPods や Bluetooth 機器の接続とバッテリー表示に使います",
             .allow: "許可",
             .relaunch: "再起動",
             .remaining: "あと %d 件",
@@ -456,6 +463,9 @@ enum L10n {
             .permScreenOn: "The glow reaches the screen edge when work finishes",
             .permScreenPending: "If you turned it on, press Relaunch below to apply it",
             .permScreenOff: "Used only for the screen-edge glow when work finishes",
+            .permBluetooth: "Bluetooth",
+            .permBluetoothOn: "AirPods and Bluetooth device connections show on the notch",
+            .permBluetoothOff: "Used to show AirPods and Bluetooth device connections and battery",
             .allow: "Allow",
             .relaunch: "Relaunch",
             .remaining: "%d left",
@@ -587,6 +597,9 @@ enum L10n {
             .permScreenOn: "任务完成时，光会亮到屏幕边缘",
             .permScreenPending: "如果已经打开，要点下面的“重新打开”才会生效",
             .permScreenOff: "只用于任务完成时的屏幕边缘光效",
+            .permBluetooth: "蓝牙",
+            .permBluetoothOn: "AirPods 和蓝牙设备连接时会显示在刘海",
+            .permBluetoothOff: "用于显示 AirPods 和蓝牙设备的连接和电量",
             .allow: "允许",
             .relaunch: "重新打开",
             .remaining: "还剩 %d 项",

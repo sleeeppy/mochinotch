@@ -43,5 +43,6 @@ targets:
           - "-lsqlite3"
     dependencies:
       - sdk: ScreenCaptureKit.framework
+      - sdk: CoreBluetooth.framework
       - sdk: IOBluetooth.framework
       - sdk: Quartz.framework

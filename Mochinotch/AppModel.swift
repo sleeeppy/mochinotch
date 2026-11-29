@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CoreBluetooth
 import Observation
 import QuartzCore
 import QuickLookThumbnailing
@@ -188,6 +189,7 @@ final class AppModel {
     /// 벌어진 채로 ⌘를 누르고 있으면 어느 사진을 끌어도 전부 꺼낸다.
     private(set) var shelfGrabsAll = false
     private var shelfModifierTimer: Timer?
+    private var shelfCloseTask: Task<Void, Never>?
     var shelfFull: Bool { shelf.count >= ShelfLayout.maxCards }
     /// 끌고 온 파일 중 맡기기에 새로 들어갈 개수. 끌기가 시작될 때 센다.
     private(set) var incomingFileCount = 0
@@ -200,6 +202,10 @@ final class AppModel {
     private(set) var shelfGreetToken = 0
     /// 날아가는 중인 스크린샷. 같은 파일을 두 번 날리지 않는다.
     private var flyingScreenshots: Set<URL> = []
+    /// 숨김 임시 파일이 날아가는 도중에 최종 이름으로 확정된 경우의 대응표.
+    private var resolvedScreenshotURLs: [URL: URL] = [:]
+    /// 날아가는 도중에 썸네일에서 삭제 취소된 숨김 파일.
+    private var discardedScreenshotURLs: Set<URL> = []
     private var clearTask: Task<Void, Never>?
     /// 지우기 직후 높이를 잠깐 유지한다. 글자가 사라진 뒤에 모양이 따라 줄어든다.
     private var frozenRows: Int?
@@ -280,7 +286,7 @@ final class AppModel {
     var shelfScreenRect: CGRect? {
         guard shelfVisible else { return nil }
         let reach = shelfOpen
-            ? ShelfLayout.openPeek + 8
+            ? ShelfLayout.openPeek + 34
             : ShelfLayout.peek + shelfApproach * 16 + (shelfFocus == nil ? 0 : 12)
         let width = shelfOpen ? ShelfLayout.openWidth : ShelfLayout.restWidth + shelfApproach * 56
         let bottom = notch.screenFrame.maxY - metrics.height
@@ -368,6 +374,12 @@ final class AppModel {
         screenshots.onCapture = { [weak self] shot in
             self?.handleScreenshot(shot)
         }
+        screenshots.onFinalize = { [weak self] oldURL, newURL in
+            self?.finalizeScreenshot(from: oldURL, to: newURL)
+        }
+        screenshots.onDiscard = { [weak self] url in
+            self?.discardScreenshot(url)
+        }
         screenshots.onAccessChange = { [weak self] denied in
             self?.screenshotAccessDenied = denied
         }
@@ -376,8 +388,10 @@ final class AppModel {
         devices.onEvent = { [weak self] event in
             self?.handleDevice(event)
         }
-        // AirPods·블루투스 기기가 붙거나 떨어지면 노치에 잠깐 알린다. 설정 없이 늘 켜 둔다.
-        devices.start()
+        // 이미 블루투스 권한이 켜져 있으면 바로 감시한다. 미허용이면 초기 권한 설정에서 켤 때 시작한다.
+        if CBManager.authorization == .allowedAlways {
+            devices.start()
+        }
 
         server.onEvent = { [weak self] event in
             self?.ingest(event)
@@ -1076,10 +1090,15 @@ struct ReleaseNotes: Equatable {
     }
 
     func refreshSetup() {
+        let bluetoothAllowed = CBManager.authorization == .allowedAlways
+        if bluetoothAllowed, !devices.isRunning {
+            devices.start()
+        }
         let next = SetupStatus(
             notifications: notificationAccess == .watching,
             accessibility: AXIsProcessTrusted(),
             screenRecording: CGPreflightScreenCaptureAccess(),
+            bluetooth: bluetoothAllowed,
             agents: HookInstaller.status(),
             movedFromDownloads: !HookInstaller.isTranslocated
         )
@@ -1098,6 +1117,7 @@ struct ReleaseNotes: Equatable {
         if !setupStatus.notifications, notificationAccess != .starting { missing.append("notifications") }
         if !setupStatus.accessibility { missing.append("accessibility") }
         if !setupStatus.screenRecording { missing.append("screen") }
+        if !setupStatus.bluetooth { missing.append("bluetooth") }
         if !setupStatus.agentsDone { missing.append("agents") }
         let index = activities.firstIndex(where: \.isSetupReminder)
         if missing.isEmpty || setupReminderDismissed {
@@ -1147,6 +1167,9 @@ struct ReleaseNotes: Equatable {
             requestedScreenRecording = true
             if CGRequestScreenCaptureAccess() { refreshSetup() }
         }
+        if CBManager.authorization == .notDetermined {
+            devices.start()
+        }
     }
 
     func requestAccessibility() {
@@ -1163,6 +1186,19 @@ struct ReleaseNotes: Equatable {
         requestedScreenRecording = true
         if !CGRequestScreenCaptureAccess() {
             openPrivacyPane("Privacy_ScreenCapture")
+        }
+        refreshSetup()
+    }
+
+    func requestBluetooth() {
+        NSApp.activate(ignoringOtherApps: true)
+        switch CBManager.authorization {
+        case .allowedAlways:
+            if !devices.isRunning { devices.start() }
+        case .notDetermined:
+            devices.start()
+        default:
+            openPrivacyPane("Privacy_Bluetooth")
         }
         refreshSetup()
     }
@@ -1932,7 +1968,8 @@ struct ReleaseNotes: Equatable {
             return
         }
         let aspect = image.size.height > 0 ? image.size.width / image.size.height : 1.6
-        let start = ScreenshotFlight.thumbnailRect(in: screen, aspect: aspect)
+        let start = ScreenshotFlight.liveThumbnailRect(in: screen)
+            ?? ScreenshotFlight.thumbnailRect(in: screen, aspect: aspect)
         // 맡기기 맨 앞 사진 자리. 맡기기가 숨어 있으면 노치 뒤로 끝까지 들어간다.
         // 맡기기가 비어 있어도 이 사진이 들어가면 보인다. 비었다는 것만 빼고 따진다.
         let shelfWillShow = fileDrag == nil && presentation != .expanded && introShape == nil
@@ -1949,7 +1986,12 @@ struct ReleaseNotes: Equatable {
 
     private func landScreenshot(_ url: URL, preview: NSImage?, greets: Bool = true) {
         flyingScreenshots.remove(url)
-        guard keepsScreenshots, !isQuitting, !shelf.contains(where: { $0.url == url }) else { return }
+        if discardedScreenshotURLs.remove(url) != nil {
+            resolvedScreenshotURLs.removeValue(forKey: url)
+            return
+        }
+        let finalURL = resolvedScreenshotURLs.removeValue(forKey: url) ?? url
+        guard keepsScreenshots, !isQuitting, !shelf.contains(where: { $0.url == finalURL }) else { return }
         var evicted: [URL] = []
         if shelfFull, let oldest = shelf.firstIndex(where: \.isScreenshot) {
             evicted.append(shelf[oldest].url)
@@ -1958,7 +2000,7 @@ struct ReleaseNotes: Equatable {
             refuseShelf()
             return
         }
-        var item = ShelfItem(url: url, thumbnail: preview)
+        var item = ShelfItem(url: finalURL, thumbnail: preview)
         item.isScreenshot = true
         withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
             shelf.removeAll { evicted.contains($0.url) }
@@ -1968,6 +2010,50 @@ struct ReleaseNotes: Equatable {
         if greets { shelfGreetToken += 1 }
         loadThumbnail(for: item)
         panel?.updateMouse()
+    }
+
+    /// 숨김 임시 스크린샷이 최종 이름으로 확정되면 맡기기 항목의 주소와 썸네일을 조용히 갱신한다.
+    private func finalizeScreenshot(from oldURL: URL, to newURL: URL) {
+        if flyingScreenshots.contains(oldURL) {
+            resolvedScreenshotURLs[oldURL] = newURL
+            return
+        }
+        guard let index = shelf.firstIndex(where: { $0.url == oldURL }) else { return }
+        shelf[index].url = newURL
+        ShelfPreview.shared.replace(oldURL, with: newURL)
+        loadThumbnail(for: shelf[index])
+    }
+
+    /// 사용자가 썸네일에서 삭제해 최종 파일이 생기지 않았으면 맡기기에서도 조용히 뺀다.
+    private func discardScreenshot(_ url: URL) {
+        if flyingScreenshots.contains(url) {
+            discardedScreenshotURLs.insert(url)
+            return
+        }
+        guard let item = shelf.first(where: { $0.url == url }) else { return }
+        removeFromShelf(item.id)
+    }
+
+    /// 아직 macOS 썸네일이 확정되기 전 숨김 파일(`.스크린샷 ...png`)이면,
+    /// 끌어내거나 열 때 점(`.`)을 뗀 정상 이름 복사본을 만들어 넘겨 준다.
+    private func exportableURL(for url: URL) -> URL {
+        let name = url.lastPathComponent
+        guard name.hasPrefix(".") else { return url }
+        let cleanName = String(name.dropFirst())
+        guard !cleanName.isEmpty else { return url }
+        let finalSibling = url.deletingLastPathComponent().appendingPathComponent(cleanName)
+        if FileManager.default.fileExists(atPath: finalSibling.path) {
+            return finalSibling
+        }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mochinotch-shelf", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let copy = dir.appendingPathComponent(cleanName)
+        try? FileManager.default.removeItem(at: copy)
+        if (try? FileManager.default.copyItem(at: url, to: copy)) != nil {
+            return copy
+        }
+        return url
     }
 
     private func handlePower(_ event: PowerEvent) {
@@ -2214,7 +2300,8 @@ struct ReleaseNotes: Equatable {
         let ids = NSEvent.modifierFlags.contains(.command) ? shelf.map(\.id) : ids
         let items = shelf.filter { ids.contains($0.id) }
         guard !items.isEmpty else { return }
-        panel?.dragOut(items.map(\.url), images: items.map(\.thumbnail)) { [weak self] delivered in
+        let urls = items.map { exportableURL(for: $0.url) }
+        panel?.dragOut(urls, images: items.map(\.thumbnail)) { [weak self] delivered in
             guard let self, delivered else { return }
             ShelfPreview.shared.drop(items.map(\.url))
             withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) {
@@ -2226,6 +2313,8 @@ struct ReleaseNotes: Equatable {
     }
 
     func clearShelf() {
+        shelfCloseTask?.cancel()
+        shelfCloseTask = nil
         ShelfPreview.shared.drop(shelf.map(\.url))
         withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) {
             shelf.removeAll()
@@ -2243,6 +2332,8 @@ struct ReleaseNotes: Equatable {
         withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
             shelf.removeAll { $0.id == id }
             if shelf.isEmpty {
+                shelfCloseTask?.cancel()
+                shelfCloseTask = nil
                 shelfOpen = false
                 shelfApproach = 0
                 shelfFocus = nil
@@ -2261,7 +2352,7 @@ struct ReleaseNotes: Equatable {
 
     func openShelfFile(_ id: ShelfItem.ID) {
         guard let item = shelf.first(where: { $0.id == id }) else { return }
-        NSWorkspace.shared.open(item.url)
+        NSWorkspace.shared.open(exportableURL(for: item.url))
     }
 
     func revealShelfFile(_ id: ShelfItem.ID) {
@@ -2278,6 +2369,15 @@ struct ReleaseNotes: Equatable {
             panel?.updateMouse()
             return
         }
+        // 벌려 둔 상태에서는 커서를 X 버튼이나 다른 카드로 옮겨도 카드가 들썩이지 않게 고정한다.
+        if shelfOpen {
+            if shelfApproach != 1 || shelfFocus != nil {
+                shelfApproach = 1
+                shelfFocus = nil
+                panel?.updateMouse()
+            }
+            return
+        }
         let center = notch.centerX
         let bottom = notch.screenFrame.maxY - metrics.height
         let below = bottom - point.y
@@ -2288,7 +2388,7 @@ struct ReleaseNotes: Equatable {
             : 0
         let stepped = (raw * 16).rounded() / 16
         let shown = Array(shelf.suffix(ShelfLayout.maxCards))
-        let spread = shelfOpen ? 2.6 : 1 + stepped * 0.85
+        let spread = 1 + stepped * 0.85
         let fanX: [CGFloat] = [0, -9, 9]
         var focus: Int?
         if stepped > 0.12, !shown.isEmpty {
@@ -2309,6 +2409,22 @@ struct ReleaseNotes: Equatable {
     }
 
     private func setShelfOpen(_ open: Bool) {
+        shelfCloseTask?.cancel()
+        shelfCloseTask = nil
+        if !open {
+            guard shelfOpen else { return }
+            // 모서리 X 버튼 끝자락을 스쳐도 바로 접혀 도망가지 않게 짧게 기다린다.
+            shelfCloseTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled, let self else { return }
+                self.commitShelfOpen(false)
+            }
+            return
+        }
+        commitShelfOpen(true)
+    }
+
+    private func commitShelfOpen(_ open: Bool) {
         guard shelfOpen != open, !open || shelfVisible else { return }
         if open {
             hoverTask?.cancel()
@@ -2327,6 +2443,7 @@ struct ReleaseNotes: Equatable {
             shelfModifierTimer = timer
         }
         syncShelfGrabsAll()
+        panel?.updateMouse()
     }
 
     private func syncShelfGrabsAll() {

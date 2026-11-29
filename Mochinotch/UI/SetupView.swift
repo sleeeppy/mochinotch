@@ -4,6 +4,7 @@ struct SetupStatus: Equatable {
     var notifications = false
     var accessibility = false
     var screenRecording = false
+    var bluetooth = false
     var agents = AgentLinkStatus()
     /// 다운로드 폴더에서 바로 연 앱은 hook을 넣을 수 없다.
     var movedFromDownloads = true
@@ -14,7 +15,7 @@ struct SetupStatus: Equatable {
     }
 
     var remaining: Int {
-        [notifications, accessibility, screenRecording, agentsDone].filter { !$0 }.count
+        [notifications, accessibility, screenRecording, bluetooth, agentsDone].filter { !$0 }.count
     }
 }
 
@@ -105,6 +106,17 @@ struct SetupView: View {
                 SettingsRow(title: model.text(.permScreen), subtitle: screenSubtitle(status)) {
                     SetupAction(done: status.screenRecording, title: model.text(.allow)) {
                         model.requestScreenRecording()
+                    }
+                }
+                SettingsDivider()
+                SettingsRow(
+                    title: model.text(.permBluetooth),
+                    subtitle: status.bluetooth
+                        ? model.text(.permBluetoothOn)
+                        : model.text(.permBluetoothOff)
+                ) {
+                    SetupAction(done: status.bluetooth, title: model.text(.allow)) {
+                        model.requestBluetooth()
                     }
                 }
                 SettingsDivider()
