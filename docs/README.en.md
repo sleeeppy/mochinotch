@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <a href="https://mochinotch.vercel.app/"><b>Official website</b></a> · <a href="https://mochinotch.vercel.app/#download">Download for macOS or Windows</a> · <a href="https://github.com/sleeeppy/mochinotch/releases/tag/v1.0.0">1.0.0 release notes (Korean)</a>
+</p>
+
+<p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="images/hero.png" alt="Mochinotch. The collapsed notch shows a finished Cursor task on the left and Slack and Messages badges on the right">
   </a>

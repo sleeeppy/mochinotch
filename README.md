@@ -1,4 +1,8 @@
 <p align="center">
+  <a href="https://mochinotch.vercel.app/"><b>공식 웹사이트</b></a> · <a href="https://mochinotch.vercel.app/#download">macOS · Windows 다운로드</a> · <a href="https://github.com/sleeeppy/mochinotch/releases/tag/v1.0.0">1.0.0 패치 노트</a>
+</p>
+
+<p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="docs/images/hero.png" alt="Mochinotch. 맥북 노치를 말랑한 다이나믹 아일랜드로. 노치 왼쪽에 Cursor 작업 완료, 오른쪽에 Slack과 메시지 알림 배지가 떠 있는 모습">
   </a>
@@ -6,6 +10,11 @@
 
 <p align="center">
   <b>한국어</b> · <a href="docs/README.en.md">English</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.zh.md">中文</a>
+</p>
+
+<p align="center">
+  <b>1.0.0 출시</b> · 스크린샷을 노치에 맡기고, AirPods 연결과 배터리를 바로 확인해요.<br>
+  <a href="https://mochinotch.vercel.app/#story">웹에서 노치 움직임 미리 보기</a>
 </p>
 
 ---
@@ -28,6 +37,10 @@
   <img src="docs/images/charge.gif" width="500" alt="충전기를 꽂았을 때 노치에 충전 82%가 뜨는 모습">
 </p>
 <br/>
+
+### AirPods와 블루투스 기기가 연결되면
+
+기기가 연결되거나 연결이 끊기면 노치가 알려 줘요. AirPods가 배터리 정보를 보내면 왼쪽·오른쪽 이어버드와 케이스 잔량도 보여 줍니다.
 
 ### AI 작업이 끝나면
 
@@ -64,6 +77,8 @@ Claude와 Codex가 승인 창이나 질문 카드를 띄우면 노치에 주황�
 ### 파일을 노치에 잠깐 맡겨요
 
 파일을 끌어 가져가면 노치가 아래로 내려와 놓을 자리를 만들어요. 오른쪽 **맡기기**에 놓으면 사진 끝이 노치 아래로 살짝 삐져나와 보관돼요. 왼쪽과 오른쪽은 설정에서 바꿀 수 있어요. <br/>
+
+**설정 → 스크린샷 맡기기**를 켜면 새로 찍은 스크린샷도 노치로 날아와요. 자리가 가득 차면 가장 오래된 자동 스크린샷 카드부터 빠집니다. 카드를 누르면 빠른 보기가 열리고, 우클릭하면 파일을 열거나 Finder에서 보거나 목록에서 뺄 수 있어요.
 
 <p align="center">
   <img src="docs/images/shelf.gif" width="720" alt="사진 두 장을 노치의 맡기기에 놓으면 노치 아래로 사진이 삐져나오고, 마우스를 올려 벌린 뒤 한 장을 창으로 끌어내는 모습">
@@ -107,6 +122,7 @@ Claude와 Codex가 승인 창이나 질문 카드를 띄우면 노치에 주황�
 - **권한 · AI 연결**: 처음 켰을 때 뜨는 **초기 권한 설정** 화면을 다시 엽니다. 아직 꺼진 항목이 몇 개인지 보여 줘요.
 - **사용방법**: 맨 아래 버전 옆에 있어요. 누르면 이 페이지가 열려요.
 - **맡기기를 왼쪽으로**: 켜면 맡기기가 왼쪽, AirDrop이 오른쪽이에요. 끄면 반대예요.
+- **스크린샷 맡기기**: 켜면 새 스크린샷이 자동으로 맡기기에 들어가요. 처음에는 꺼져 있고, 켤 때 macOS가 스크린샷 저장 폴더 접근을 물을 수 있어요.
 - **언어**: 한국어, 日本語, English, 中文 중에서 고릅니다. 노치에 보이는 말이 바로 바뀌어요.
 
 ---
@@ -209,11 +225,11 @@ Claude와 Codex가 승인 창이나 질문 카드를 띄우면 노치에 주황�
 
 <h3><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/headings/install-dark.png"><img src="docs/images/headings/install-light.png" alt="설치" width="43" height="30"></picture></h3>
 
-**요구 사항:** macOS 14 Sonoma 이상
+**macOS 설치 파일**은 Apple Silicon과 macOS 14 Sonoma 이상을 지원해요.
 
 노치가 있는 맥북에서 가장 잘 어울리고, 노치가 없는 맥이나 외부 모니터에서는 화면 위 가운데에 작은 알약 모양으로 뜹니다.
 <br/>
-1. [Releases](https://github.com/sleeeppy/mochinotch/releases/latest) 페이지에서 최신 `Mochinotch.dmg`를 받습니다.
+1. [웹사이트 다운로드](https://mochinotch.vercel.app/#download)에서 **macOS** 탭을 골라 DMG를 받습니다.
 2. 파일을 열면 설치 창이 열려요. `Mochinotch.app`을 **Applications** 폴더로 끌어다 놓습니다.
 3. 앱을 엽니다.
 
@@ -227,14 +243,14 @@ Homebrew는 공식 목록에 없는 앱을 설치하기 전에 한 번 허락(`b
 
 새 버전이 나오면 노치에 알려 주고, 설정 맨 아래에 **업데이트**가 생겨요. **v0.3.5 이상**이면 누르면 새 버전을 받아 그 자리에서 바꾸고 다시 켭니다. 켜 둔 권한과 AI 연결은 그대로예요. v0.3.4 이하는 여기서 받아 설치하면, 그다음부터는 앱 안에서 업데이트돼요.
 
-**Windows**는 노치 없이, 확인과 완료만 화면 위쪽에 작게 뜹니다. 설정은 트레이 아이콘에서 엽니다.
+**Windows 설치 파일**은 64비트 Windows 10 이상을 지원해요. AI 작업의 확인 요청과 완료를 화면 위쪽에 표시하고, 설정은 트레이 아이콘에서 엽니다.
 
-1. [Releases](https://github.com/sleeeppy/mochinotch/releases/latest)에서 `Mochinotch-win-x64-setup.exe`를 받아 실행합니다.
+1. [웹사이트 다운로드](https://mochinotch.vercel.app/#download)에서 **Windows** 탭을 골라 `Mochinotch-win-x64-setup.exe`를 받아 실행합니다.
 2. 안내를 따라 **다음**을 누르면 설치됩니다. 관리자 권한은 필요 없어요. [.NET 10 런타임](https://dotnet.microsoft.com/download/dotnet/10.0)이 없으면 설치 프로그램이 받아서 같이 설치합니다.
 3. 시작 메뉴의 **Mochinotch**로 엽니다. 지우려면 **설정 → 앱**에서 Mochinotch를 제거합니다. AI 도구 설정에 넣은 연결도 같이 빠지고, 다른 설정은 그대로 둡니다.
 4. 새 버전이 나오면 설정 아래에 **업데이트**가 생깁니다. 누르면 창 없이 같은 자리에 바꾸고 다시 켜요.
 
-winget으로도 설치할 수 있어요. 필요하면 .NET 10 런타임도 같이 설치됩니다.
+WinGet 등록 상태는 [패키지 등록 PR](https://github.com/microsoft/winget-pkgs/pull/492396)에서 확인할 수 있어요. 등록이 완료되면 아래 명령으로 설치할 수 있습니다.
 
 ```powershell
 winget install sleeeppy.Mochinotch

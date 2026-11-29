@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <a href="https://mochinotch.vercel.app/"><b>官方网站</b></a> · <a href="https://mochinotch.vercel.app/#download">下载 macOS 或 Windows 版</a> · <a href="https://github.com/sleeeppy/mochinotch/releases/tag/v1.0.0">1.0.0 更新说明（韩语）</a>
+</p>
+
+<p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="images/hero.png" alt="Mochinotch。收起的刘海左边显示 Cursor 任务完成，右边显示 Slack 和信息的角标">
   </a>
