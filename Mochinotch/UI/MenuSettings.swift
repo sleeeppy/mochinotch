@@ -49,7 +49,7 @@ struct SettingsView: View {
                     isOn: model.keepsScreenshots
                 ) {
                     model.setKeepsScreenshots(!model.keepsScreenshots)
-                    if model.screenshotAccessDenied { model.openFolderAccessSettings() }
+                    if model.screenshotAccessDenied { model.requestScreenRecording() }
                 }
                 SettingsDivider()
                 SettingsRow(
