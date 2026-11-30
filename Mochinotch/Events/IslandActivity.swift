@@ -29,8 +29,6 @@ struct ShelfItem: Identifiable, Equatable {
     let id = UUID()
     var url: URL
     var thumbnail: NSImage?
-    /// 스크린샷 맡기기가 스스로 넣은 장. 꽉 차면 이것부터 밀어낸다. 손으로 맡긴 파일은 건드리지 않는다.
-    var isScreenshot = false
 }
 
 enum AgentTool: String, Equatable {

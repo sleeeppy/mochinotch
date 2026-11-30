@@ -3,24 +3,25 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// 방금 찍은 스크린샷. 우측 하단 썸네일이 등장한 뒤 1초 후 임시 폴더에 저장해 전달한다.
-struct CapturedScreenshot: Equatable {
+/// 방금 찍은 스크린샷의 임시 파일과 우측 하단 썸네일.
+struct CapturedScreenshot {
     let url: URL
     /// 썸네일이 떠 있던 화면의 전체 프레임 (Cocoa 좌표).
     let screenFrame: CGRect
     /// 해당 화면 내 썸네일 위치 (왼쪽 위가 원점).
     let thumbnailRect: CGRect
     /// 미리 읽어 둔 썸네일 이미지.
-    let preview: NSImage?
+    let preview: NSImage
 }
 
 /// macOS `screencaptureui`가 화면 전체 투명 오버레이(`layer == 24`)의 우측 하단에 띄우는
 /// 플로팅 썸네일 레이어를 감지한다.
-/// 썸네일이 등장하자마자 1초 뒤에 그 영역만 캡처해 앱 임시 폴더에 저장하고 노치로 보낸다.
+/// 화면에 등장한 썸네일을 즉시 복사해, 새 썸네일이 같은 창에 떠도 하나씩 노치로 보낸다.
 /// 스크린샷 저장 폴더(`~/Desktop` 등)는 감시하지 않으며, 노치 맡기기도 임시 폴더 파일만 들고 있는다.
 @MainActor
 final class ScreenshotWatcher {
-    var onCapture: ((CapturedScreenshot) -> Void)?
+    var availableSlots: (() -> Int)?
+    var onCapture: ((CapturedScreenshot) -> Bool)?
     /// 화면 기록 권한이 꺼져 있어 썸네일을 캡처할 수 없으면 `true`.
     var onAccessChange: ((Bool) -> Void)?
 
@@ -29,9 +30,10 @@ final class ScreenshotWatcher {
     /// `screencaptureui`는 `LSUIElement`라 실행 알림이 누락될 수 있어 가볍게 주기 확인한다.
     private var watchTimer: Timer?
     private var pollTask: Task<Void, Never>?
-    private var captureTasks: [CGWindowID: Task<Void, Never>] = [:]
-    /// 창별로 지금 화면에 떠 있는 썸네일을 이미 처리했는지(및 간단한 이미지 지문).
-    private var handledFingerprint: [CGWindowID: [UInt8]] = [:]
+    private var deliveryTask: Task<Void, Never>?
+    private var pending: [PendingCapture] = []
+    private var observed: [CGWindowID: ObservedThumbnail] = [:]
+    private var dismissible: [CGWindowID: UUID] = [:]
     private(set) var accessDenied = false
     private(set) var isRunning = false
 
@@ -101,6 +103,9 @@ final class ScreenshotWatcher {
         launchObserver = nil
         terminateObserver = nil
         endPolling()
+        deliveryTask?.cancel()
+        deliveryTask = nil
+        pending.removeAll()
         setDenied(false)
     }
 
@@ -127,7 +132,7 @@ final class ScreenshotWatcher {
                     return
                 }
                 await self.probeOnce()
-                try? await Task.sleep(for: .milliseconds(120))
+                try? await Task.sleep(for: .milliseconds(80))
             }
         }
     }
@@ -135,9 +140,8 @@ final class ScreenshotWatcher {
     private func endPolling() {
         pollTask?.cancel()
         pollTask = nil
-        captureTasks.values.forEach { $0.cancel() }
-        captureTasks.removeAll()
-        handledFingerprint.removeAll()
+        observed.removeAll()
+        dismissible.removeAll()
     }
 
     /// `screencaptureui`의 전체 화면 오버레이 창 우측 하단에 썸네일이 등장했는지 확인한다.
@@ -148,7 +152,8 @@ final class ScreenshotWatcher {
         }
         setDenied(false)
 
-        guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) else {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
+              !Task.isCancelled else {
             return
         }
         let overlayWindows = content.windows.filter {
@@ -158,92 +163,124 @@ final class ScreenshotWatcher {
                 && $0.frame.height >= 300
         }
         let activeIDs = Set(overlayWindows.map(\.windowID))
-        handledFingerprint = handledFingerprint.filter { activeIDs.contains($0.key) }
+        observed = observed.filter { activeIDs.contains($0.key) }
+        dismissible = dismissible.filter { activeIDs.contains($0.key) }
 
         for window in overlayWindows {
             let wid = window.windowID
-            guard captureTasks[wid] == nil else { continue }
-            guard let probe = await Self.captureThumbnailROI(window: window, scale: 1) else {
-                handledFingerprint.removeValue(forKey: wid)
+            let screen = Self.screen(matching: window.frame)
+            let scale = max(1, screen?.backingScaleFactor ?? 2)
+            let probe = await Self.captureThumbnailROI(window: window, scale: scale)
+            guard !Task.isCancelled else { return }
+            guard let probe else {
+                observed.removeValue(forKey: wid)
+                dismissible.removeValue(forKey: wid)
                 continue
             }
-            if let prev = handledFingerprint[wid], Self.isSimilar(prev, probe.fingerprint) {
-                continue
+            let screenFrame = screen?.frame ?? CGRect(origin: .zero, size: window.frame.size)
+            if recordThumbnail(probe, windowID: wid, screenFrame: screenFrame, scale: scale) {
+                dismissThumbnail(window, in: content.windows)
             }
-            // 우측 하단에 새 썸네일이 막 등장했다. 이 시점부터 정확히 1초 뒤에 본 캡처 후 모션을 시작한다.
-            handledFingerprint[wid] = probe.fingerprint
-            scheduleFinalCapture(windowID: wid)
         }
     }
 
-    private func scheduleFinalCapture(windowID: CGWindowID) {
-        captureTasks[windowID]?.cancel()
-        captureTasks[windowID] = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.launchDelay)
-            guard let self, !Task.isCancelled, self.isRunning else { return }
-            defer { self.captureTasks.removeValue(forKey: windowID) }
-            guard CGPreflightScreenCaptureAccess(),
-                  let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
-                  let window = content.windows.first(where: { $0.windowID == windowID && $0.isOnScreen }) else {
-                return
-            }
-            let screen = Self.screen(matching: window.frame)
-            let scale = max(1, screen?.backingScaleFactor ?? 2)
-            guard let captured = await Self.captureThumbnailROI(window: window, scale: scale) else {
-                return
-            }
-            // 1초 사이에 썸네일 내용이 완전히 정착된 뒤의 지문으로 갱신해 중복 발동을 막는다.
-            self.handledFingerprint[windowID] = captured.fingerprint
+    /// 새 썸네일은 대기열에 넣는다. 이미 노치에서 받은 경우에만 시스템 썸네일을 닫아도 된다.
+    private func recordThumbnail(_ probe: ROICapture, windowID: CGWindowID, screenFrame: CGRect, scale: CGFloat) -> Bool {
+        if let previous = observed[windowID], Self.isSimilar(previous.fingerprint, probe.fingerprint) {
+            return dismissible.removeValue(forKey: windowID) == previous.id && pending.isEmpty
+                && previous.fingerprint == probe.fingerprint
+        }
+        let thumbnail = ObservedThumbnail(id: UUID(), fingerprint: probe.fingerprint)
+        observed[windowID] = thumbnail
+        dismissible.removeValue(forKey: windowID)
+        // 자리가 나더라도 이미 지나친 썸네일을 다시 맡기지 않는다.
+        guard pending.count < (availableSlots?() ?? 0) else { return false }
+        pending.append(PendingCapture(
+            id: thumbnail.id,
+            windowID: windowID,
+            thumbnail: probe,
+            screenFrame: screenFrame,
+            scale: scale,
+            readyAt: ContinuousClock.now.advanced(by: Self.launchDelay)
+        ))
+        if deliveryTask == nil {
+            deliveryTask = Task { [weak self] in await self?.deliverCaptures() }
+        }
+        return false
+    }
 
-            let croppedImage = captured.image
+    private func deliverCaptures() async {
+        let clock = ContinuousClock()
+        while let capture = pending.first {
+            do { try await clock.sleep(until: capture.readyAt) } catch { return }
+            guard !Task.isCancelled else { return }
+            guard (availableSlots?() ?? 0) > 0 else {
+                pending.removeFirst()
+                continue
+            }
+            let croppedImage = capture.thumbnail.image
             let saved: URL? = await Task.detached(priority: .userInitiated) {
                 Self.saveToTempFolder(croppedImage)
             }.value
-            guard let url = saved, self.isRunning else { return }
+            guard !Task.isCancelled else {
+                if let saved { try? FileManager.default.removeItem(at: saved) }
+                return
+            }
+            pending.removeFirst()
+            guard let url = saved else { continue }
 
             let preview = NSImage(
                 cgImage: croppedImage,
                 size: NSSize(
-                    width: CGFloat(croppedImage.width) / scale,
-                    height: CGFloat(croppedImage.height) / scale
+                    width: CGFloat(croppedImage.width) / capture.scale,
+                    height: CGFloat(croppedImage.height) / capture.scale
                 )
             )
-            let screenFrame = screen?.frame ?? CGRect(origin: .zero, size: window.frame.size)
-            let canDismiss = !content.windows.contains {
-                $0.owningApplication?.bundleIdentifier == Self.uiBundleID
-                    && $0.windowID != windowID
-                    && $0.isOnScreen
-                    && $0.frame.width > 340
-                    && $0.frame.height > 200
-            }
-            self.onCapture?(CapturedScreenshot(
+            let accepted = onCapture?(CapturedScreenshot(
                 url: url,
-                screenFrame: screenFrame,
-                thumbnailRect: captured.localRect,
+                screenFrame: capture.screenFrame,
+                thumbnailRect: capture.thumbnail.localRect,
                 preview: preview
-            ))
-            if canDismiss {
-                // 날아가는 카드가 같은 자리에 그려진 직후(1~2프레임 뒤) 뒤의 시스템 썸네일을 걷는다.
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(30))
-                    Self.dismissThumbnailUI()
-                }
+            )) ?? false
+            if !accepted {
+                try? FileManager.default.removeItem(at: url)
+            } else if observed[capture.windowID]?.id == capture.id {
+                // 다음 화면에서 여전히 같은 썸네일일 때만 시스템 UI를 닫는다.
+                dismissible[capture.windowID] = capture.id
             }
         }
+        deliveryTask = nil
     }
 
-    /// 우측 하단 시스템 썸네일 UI를 닫는다. 마크업 창 등이 없을 때만 부른다.
-    private static func dismissThumbnailUI() {
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: uiBundleID) {
-            app.terminate()
-        }
+    /// 다른 썸네일이나 마크업 창이 있으면 캡처 UI를 그대로 둔다.
+    private func dismissThumbnail(_ window: SCWindow, in windows: [SCWindow]) {
+        guard let processID = window.owningApplication?.processID,
+              !windows.contains(where: {
+                  $0.owningApplication?.processID == processID && $0.windowID != window.windowID
+                      && $0.isOnScreen && $0.frame.width > 340 && $0.frame.height > 200
+              }) else { return }
+        NSRunningApplication(processIdentifier: processID)?.terminate()
+    }
+
+    private struct ObservedThumbnail {
+        let id: UUID
+        let fingerprint: [UInt8]
+    }
+
+    private struct PendingCapture {
+        let id: UUID
+        let windowID: CGWindowID
+        let thumbnail: ROICapture
+        let screenFrame: CGRect
+        let scale: CGFloat
+        let readyAt: ContinuousClock.Instant
     }
 
     private struct ROICapture {
         let image: CGImage
         /// 화면 왼쪽 위가 원점인 썸네일 위치 (pt).
         let localRect: CGRect
-        /// 8x8 밝기 지문. 같은 썸네일을 두 번 잡지 않기 위해 비교한다.
+        /// 16x16 RGB 지문. 전체적으로 비슷해도 일부가 바뀐 썸네일을 구분한다.
         let fingerprint: [UInt8]
     }
 
@@ -347,15 +384,15 @@ final class ScreenshotWatcher {
 
     private nonisolated static func makeFingerprint(pixels: [UInt8], stride: Int, rect: CGRect) -> [UInt8] {
         var out: [UInt8] = []
-        out.reserveCapacity(64)
-        for gy in 0..<8 {
-            let y = Int(rect.minY + (CGFloat(gy) + 0.5) / 8 * rect.height)
+        let samples = 16
+        out.reserveCapacity(samples * samples * 3)
+        for gy in 0..<samples {
+            let y = Int(rect.minY + (CGFloat(gy) + 0.5) / CGFloat(samples) * rect.height)
             let row = y * stride
-            for gx in 0..<8 {
-                let x = Int(rect.minX + (CGFloat(gx) + 0.5) / 8 * rect.width)
+            for gx in 0..<samples {
+                let x = Int(rect.minX + (CGFloat(gx) + 0.5) / CGFloat(samples) * rect.width)
                 let i = row + x * 4
-                let luma = (Int(pixels[i]) * 77 + Int(pixels[i + 1]) * 150 + Int(pixels[i + 2]) * 29) >> 8
-                out.append(UInt8(min(255, max(0, luma))))
+                out.append(contentsOf: pixels[i..<(i + 3)])
             }
         }
         return out
@@ -363,11 +400,12 @@ final class ScreenshotWatcher {
 
     private static func isSimilar(_ a: [UInt8], _ b: [UInt8]) -> Bool {
         guard a.count == b.count, !a.isEmpty else { return false }
-        var diff = 0
-        for i in a.indices {
-            diff += abs(Int(a[i]) - Int(b[i]))
+        var different = 0
+        for i in a.indices where abs(Int(a[i]) - Int(b[i])) > 12 {
+            different += 1
+            if different >= 6 { return false }
         }
-        return Double(diff) / Double(a.count) < 12
+        return true
     }
 
     /// `SCWindow.frame`(주 화면 왼쪽 위 원점)에 대응하는 `NSScreen`을 찾는다.
@@ -389,22 +427,31 @@ final class ScreenshotWatcher {
     private nonisolated static func saveToTempFolder(_ image: CGImage) -> URL? {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("mochinotch-shelf", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            return nil
+        }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let base = "스크린샷 \(formatter.string(from: Date()))"
-        var url = dir.appendingPathComponent("\(base).png")
-        var suffix = 1
-        while FileManager.default.fileExists(atPath: url.path) {
-            url = dir.appendingPathComponent("\(base)-\(suffix).png")
-            suffix += 1
+        var suffix = 0
+        while true {
+            let name = suffix == 0 ? base : "\(base)-\(suffix)"
+            let url = dir.appendingPathComponent("\(name).png")
+            do {
+                try (data as Data).write(to: url, options: .withoutOverwriting)
+                return url
+            } catch CocoaError.fileWriteFileExists {
+                suffix += 1
+            } catch {
+                return nil
+            }
         }
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            return nil
-        }
-        CGImageDestinationAddImage(dest, image, nil)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        return url
     }
 
     /// 지난 실행에서 남은 오래된 임시 스크린샷(24시간 이상)을 정리한다.

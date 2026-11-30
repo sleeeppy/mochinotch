@@ -987,15 +987,15 @@ private struct DropZoneContent: View {
     }
 
     private var shelfIdle: String {
-        let room = ShelfLayout.maxCards - model.shelf.count
-        if model.shelf.isEmpty { return model.text(.shelfEmpty) }
+        let room = model.shelfRoom
+        if room == ShelfLayout.maxCards { return model.text(.shelfEmpty) }
         return room > 0
             ? model.text(.shelfRoom, room)
-            : model.text(.shelfFull, model.shelf.count, ShelfLayout.maxCards)
+            : model.text(.shelfFull, ShelfLayout.maxCards, ShelfLayout.maxCards)
     }
 
     private var shelfArmed: String {
-        let room = ShelfLayout.maxCards - model.shelf.count
+        let room = model.shelfRoom
         if room <= 0 { return model.text(.shelfArmedFull, ShelfLayout.maxCards) }
         if model.shelfOverflowing { return model.text(.shelfArmedSome, room, ShelfLayout.maxCards) }
         return model.text(.shelfArmed)

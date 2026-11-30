@@ -190,10 +190,11 @@ final class AppModel {
     private(set) var shelfGrabsAll = false
     private var shelfModifierTimer: Timer?
     private var shelfCloseTask: Task<Void, Never>?
-    var shelfFull: Bool { shelf.count >= ShelfLayout.maxCards }
+    var shelfRoom: Int { ShelfLayout.maxCards - shelf.count - flyingScreenshots.count }
+    var shelfFull: Bool { shelfRoom <= 0 }
     /// 끌고 온 파일 중 맡기기에 새로 들어갈 개수. 끌기가 시작될 때 센다.
     private(set) var incomingFileCount = 0
-    var shelfOverflowing: Bool { incomingFileCount > ShelfLayout.maxCards - shelf.count }
+    var shelfOverflowing: Bool { incomingFileCount > shelfRoom }
     /// 세 개를 넘겨 다 받지 못했을 때. 맡긴 사진이 고개를 젓고 아래에 안내가 잠깐 뜬다.
     private(set) var shelfRefusalToken = 0
     private(set) var shelfRefusalShowing = false
@@ -369,9 +370,11 @@ final class AppModel {
         }
         power.start()
 
-        screenshots.onCapture = { [weak self] shot in
-            self?.handleScreenshot(shot)
+        screenshots.availableSlots = { [weak self] in
+            guard let self, self.keepsScreenshots, !self.isQuitting else { return 0 }
+            return self.shelfRoom
         }
+        screenshots.onCapture = { [weak self] shot in self?.handleScreenshot(shot) ?? false }
         screenshots.onAccessChange = { [weak self] denied in
             self?.screenshotAccessDenied = denied
         }
@@ -1937,32 +1940,19 @@ struct ReleaseNotes: Equatable {
         }
     }
 
-    /// 새 스크린샷을 오른쪽 아래 썸네일 자리에서 노치 아래로 날린다. 손으로 맡긴 파일만으로 꽉 차면 받지 않는다.
-    private func handleScreenshot(_ shot: CapturedScreenshot) {
-        guard keepsScreenshots, !isQuitting,
-              !flyingScreenshots.contains(shot.url),
-              !shelf.contains(where: { $0.url == shot.url }) else { return }
-        if shelfFull, !shelf.contains(where: \.isScreenshot) {
-            refuseShelf()
-            return
-        }
-        flyingScreenshots.insert(shot.url)
-        if let image = shot.preview {
-            launchScreenshot(shot, image: image)
-            return
-        }
-        let url = shot.url
-        Task { [weak self] in
-            let image = await Task.detached(priority: .userInitiated) {
-                ScreenshotFlight.thumbnail(url, maxPixel: 520)
-            }.value
-            self?.launchScreenshot(shot, image: image)
-        }
+    /// 비어 있는 자리를 먼저 잡고, 썸네일이 도착하면 카드로 바꾼다.
+    private func handleScreenshot(_ shot: CapturedScreenshot) -> Bool {
+        guard keepsScreenshots, !isQuitting, !shelfFull,
+              !shelf.contains(where: { $0.url == shot.url }),
+              flyingScreenshots.insert(shot.url).inserted else { return false }
+        launchScreenshot(shot)
+        return true
     }
 
-    private func launchScreenshot(_ shot: CapturedScreenshot, image: NSImage?) {
+    private func launchScreenshot(_ shot: CapturedScreenshot) {
+        let image = shot.preview
         let screen = NSScreen.screens.first { $0.frame == notch.screenFrame }
-        guard let image, let screen, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard let screen, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             landScreenshot(shot.url, preview: image)
             return
         }
@@ -1978,30 +1968,23 @@ struct ReleaseNotes: Equatable {
             x: notch.centerX - screen.frame.minX,
             y: metrics.height - ShelfLayout.card / 2 + reach
         )
-        ScreenshotFlight.shared.fly(image: image, on: screen.frame, start: start, end: end) { [weak self] in
+        ScreenshotFlight.fly(image: image, on: screen.frame, start: start, end: end) { [weak self] in
             // 날아온 사진은 이미 노치에 꽂히며 튕겼다. 인사는 한 번만 한다.
             self?.landScreenshot(shot.url, preview: image, greets: false)
         }
     }
 
-    private func landScreenshot(_ url: URL, preview: NSImage?, greets: Bool = true) {
+    private func landScreenshot(_ url: URL, preview: NSImage, greets: Bool = true) {
         flyingScreenshots.remove(url)
-        guard keepsScreenshots, !isQuitting, !shelf.contains(where: { $0.url == url }) else { return }
-        var evicted: [URL] = []
-        if shelfFull, let oldest = shelf.firstIndex(where: \.isScreenshot) {
-            evicted.append(shelf[oldest].url)
-        }
-        if shelfFull, evicted.isEmpty {
-            refuseShelf()
+        guard !shelf.contains(where: { $0.url == url }) else { return }
+        guard keepsScreenshots, !isQuitting else {
+            try? FileManager.default.removeItem(at: url)
             return
         }
-        var item = ShelfItem(url: url, thumbnail: preview)
-        item.isScreenshot = true
+        let item = ShelfItem(url: url, thumbnail: preview)
         withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
-            shelf.removeAll { evicted.contains($0.url) }
             shelf.append(item)
         }
-        ShelfPreview.shared.drop(evicted)
         if greets { shelfGreetToken += 1 }
         loadThumbnail(for: item)
         panel?.updateMouse()
@@ -2198,7 +2181,7 @@ struct ReleaseNotes: Equatable {
     private func addToShelf(_ files: [URL]) -> Bool {
         let fresh = files.filter { url in !shelf.contains { $0.url == url } }
         guard !fresh.isEmpty else { return true }
-        let room = ShelfLayout.maxCards - shelf.count
+        let room = shelfRoom
         if fresh.count > room {
             refuseShelf()
         }
