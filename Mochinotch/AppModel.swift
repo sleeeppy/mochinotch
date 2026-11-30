@@ -203,6 +203,8 @@ final class AppModel {
     private(set) var shelfGreetToken = 0
     /// 날아가는 중인 스크린샷. 같은 파일을 두 번 날리지 않는다.
     private var flyingScreenshots: Set<URL> = []
+    /// 날아가는 동안 원본이 먼저 옮겨졌거나 받지 못한 스크린샷. 내려앉을 때 이것으로 바꾼다.
+    private var arrivedOriginals: [URL: URL?] = [:]
     /// X 버튼으로 노치 위로 빨려 들어가며 사라지는 중인 맡기기 사진.
     private(set) var dismissingShelfIDs: Set<ShelfItem.ID> = []
     private var clearTask: Task<Void, Never>?
@@ -375,10 +377,22 @@ final class AppModel {
             return self.shelfRoom
         }
         screenshots.onCapture = { [weak self] shot in self?.handleScreenshot(shot) ?? false }
+        screenshots.onOriginal = { [weak self] placeholder, original in
+            self?.attachScreenshotOriginal(placeholder, original: original)
+        }
+        screenshots.onDirect = { [weak self] url in
+            guard let self, self.keepsScreenshots, !self.isQuitting else { return }
+            self.landScreenshot(url, preview: nil)
+        }
         screenshots.onAccessChange = { [weak self] need in
             self?.screenshotAccessNeed = need
         }
-        if keepsScreenshots { screenshots.start() }
+        if keepsScreenshots {
+            screenshots.start()
+        } else {
+            // 지난번에 앱이 갑자기 꺼졌다면 macOS 썸네일 시간이 짧게 남아 있을 수 있다.
+            ThumbnailTiming.restore()
+        }
 
         devices.onEvent = { [weak self] event in
             self?.handleDevice(event)
@@ -1974,13 +1988,16 @@ struct ReleaseNotes: Equatable {
         }
     }
 
-    private func landScreenshot(_ url: URL, preview: NSImage, greets: Bool = true) {
-        flyingScreenshots.remove(url)
-        guard !shelf.contains(where: { $0.url == url }) else { return }
-        guard keepsScreenshots, !isQuitting else {
-            try? FileManager.default.removeItem(at: url)
-            return
+    private func landScreenshot(_ placeholder: URL, preview: NSImage?, greets: Bool = true) {
+        flyingScreenshots.remove(placeholder)
+        var url = placeholder
+        if let original = arrivedOriginals.removeValue(forKey: placeholder) {
+            // 날아오는 사이 원본을 받지 못했다. 빈 카드는 남기지 않는다.
+            guard let original else { return }
+            url = original
         }
+        guard !shelf.contains(where: { $0.url == url }) else { return }
+        guard keepsScreenshots, !isQuitting else { return }
         let item = ShelfItem(url: url, thumbnail: preview)
         withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
             shelf.append(item)
@@ -1988,6 +2005,23 @@ struct ReleaseNotes: Equatable {
         if greets { shelfGreetToken += 1 }
         loadThumbnail(for: item)
         panel?.updateMouse()
+    }
+
+    /// 원본이 옮겨지면 카드가 그 파일을 들게 한다. 못 받았으면 카드를 뺀다.
+    private func attachScreenshotOriginal(_ placeholder: URL, original: URL?) {
+        if flyingScreenshots.contains(placeholder) {
+            arrivedOriginals[placeholder] = original
+            return
+        }
+        guard let index = shelf.firstIndex(where: { $0.url == placeholder }) else { return }
+        guard let original else {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
+                _ = shelf.remove(at: index)
+            }
+            return
+        }
+        shelf[index].url = original
+        loadThumbnail(for: shelf[index])
     }
 
     private func handlePower(_ event: PowerEvent) {
