@@ -3,27 +3,36 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// 방금 찍은 스크린샷의 임시 파일과 우측 하단 썸네일.
+/// 스크린샷 맡기기에 모자란 권한.
+enum ScreenshotAccessNeed: Equatable {
+    /// 우측 하단 썸네일을 알아보는 데 쓴다.
+    case screenRecording
+    /// 썸네일이 떠 있는 동안 macOS가 임시 폴더에 둔 원본을 복사하는 데 쓴다.
+    case fullDiskAccess
+}
+
+/// 방금 찍은 스크린샷의 원본 사본과 우측 하단 썸네일.
 struct CapturedScreenshot {
     let url: URL
     /// 썸네일이 떠 있던 화면의 전체 프레임 (Cocoa 좌표).
     let screenFrame: CGRect
     /// 해당 화면 내 썸네일 위치 (왼쪽 위가 원점).
     let thumbnailRect: CGRect
-    /// 미리 읽어 둔 썸네일 이미지.
+    /// 날아가는 동안 보일 썸네일 이미지. 파일은 원본 해상도다.
     let preview: NSImage
 }
 
 /// macOS `screencaptureui`가 화면 전체 투명 오버레이(`layer == 24`)의 우측 하단에 띄우는
 /// 플로팅 썸네일 레이어를 감지한다.
-/// 화면에 등장한 썸네일을 즉시 복사해, 새 썸네일이 같은 창에 떠도 하나씩 노치로 보낸다.
+/// 썸네일이 뜨면 macOS가 `TemporaryItems/NSIRD_screencaptureui_*`에 둔 원본을 바로 앱 임시 폴더로 복사해,
+/// 새 썸네일이 같은 창에 떠도 하나씩 노치로 보낸다. 원본을 복사하지 못하면 손대지 않고 macOS에 맡긴다.
 /// 스크린샷 저장 폴더(`~/Desktop` 등)는 감시하지 않으며, 노치 맡기기도 임시 폴더 파일만 들고 있는다.
 @MainActor
 final class ScreenshotWatcher {
     var availableSlots: (() -> Int)?
     var onCapture: ((CapturedScreenshot) -> Bool)?
-    /// 화면 기록 권한이 꺼져 있어 썸네일을 캡처할 수 없으면 `true`.
-    var onAccessChange: ((Bool) -> Void)?
+    /// 썸네일을 알아보거나 원본을 복사하는 데 필요한 권한이 바뀌었다.
+    var onAccessChange: ((ScreenshotAccessNeed?) -> Void)?
 
     private var launchObserver: NSObjectProtocol?
     private var terminateObserver: NSObjectProtocol?
@@ -34,7 +43,11 @@ final class ScreenshotWatcher {
     private var pending: [PendingCapture] = []
     private var observed: [CGWindowID: ObservedThumbnail] = [:]
     private var dismissible: [CGWindowID: UUID] = [:]
-    private(set) var accessDenied = false
+    /// 이미 노치로 가져간 macOS 임시 원본. 연달아 찍어도 같은 원본을 두 번 쓰지 않는다.
+    private var claimedOriginals: [String: Date] = [:]
+    /// 이 시각 전에 생긴 원본은 macOS에 맡긴 썸네일의 것이라 가져가지 않는다.
+    private var originalsAfter = Date.distantPast
+    private(set) var accessNeed: ScreenshotAccessNeed?
     private(set) var isRunning = false
 
     /// 우측 하단에 썸네일이 등장한 뒤 모션을 시작하기까지의 대기 시간.
@@ -42,7 +55,7 @@ final class ScreenshotWatcher {
     nonisolated private static let uiBundleID = "com.apple.screencaptureui"
 
     /// 앱이 임시로 스크린샷을 보관하는 폴더.
-    static var tempFolder: URL {
+    nonisolated static var tempFolder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("mochinotch-shelf", isDirectory: true)
     }
 
@@ -105,18 +118,24 @@ final class ScreenshotWatcher {
         endPolling()
         deliveryTask?.cancel()
         deliveryTask = nil
+        for capture in pending { try? FileManager.default.removeItem(at: capture.url) }
         pending.removeAll()
-        setDenied(false)
+        claimedOriginals.removeAll()
+        setNeed(nil)
     }
 
     func refreshAccess() {
-        setDenied(!CGPreflightScreenCaptureAccess())
+        if !CGPreflightScreenCaptureAccess() {
+            setNeed(.screenRecording)
+        } else {
+            setNeed(Self.canReadCaptureTemp() ? nil : .fullDiskAccess)
+        }
     }
 
-    private func setDenied(_ denied: Bool) {
-        guard accessDenied != denied else { return }
-        accessDenied = denied
-        onAccessChange?(denied)
+    private func setNeed(_ need: ScreenshotAccessNeed?) {
+        guard accessNeed != need else { return }
+        accessNeed = need
+        onAccessChange?(need)
     }
 
     private static func isCaptureUIRunning() -> Bool {
@@ -147,10 +166,10 @@ final class ScreenshotWatcher {
     /// `screencaptureui`의 전체 화면 오버레이 창 우측 하단에 썸네일이 등장했는지 확인한다.
     private func probeOnce() async {
         guard CGPreflightScreenCaptureAccess() else {
-            setDenied(true)
+            setNeed(.screenRecording)
             return
         }
-        setDenied(false)
+        if accessNeed == .screenRecording { setNeed(nil) }
 
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
               !Task.isCancelled else {
@@ -178,35 +197,69 @@ final class ScreenshotWatcher {
                 continue
             }
             let screenFrame = screen?.frame ?? CGRect(origin: .zero, size: window.frame.size)
-            if recordThumbnail(probe, windowID: wid, screenFrame: screenFrame, scale: scale) {
+            if await recordThumbnail(probe, windowID: wid, screenFrame: screenFrame, scale: scale) {
                 dismissThumbnail(window, in: content.windows)
             }
         }
     }
 
-    /// 새 썸네일은 대기열에 넣는다. 이미 노치에서 받은 경우에만 시스템 썸네일을 닫아도 된다.
-    private func recordThumbnail(_ probe: ROICapture, windowID: CGWindowID, screenFrame: CGRect, scale: CGFloat) -> Bool {
+    /// 새 썸네일은 원본을 복사한 뒤 대기열에 넣는다. 이미 노치에서 받은 경우에만 시스템 썸네일을 닫아도 된다.
+    private func recordThumbnail(_ probe: ROICapture, windowID: CGWindowID, screenFrame: CGRect, scale: CGFloat) async -> Bool {
         if let previous = observed[windowID], Self.isSimilar(previous.fingerprint, probe.fingerprint) {
             return dismissible.removeValue(forKey: windowID) == previous.id && pending.isEmpty
                 && previous.fingerprint == probe.fingerprint
         }
         let thumbnail = ObservedThumbnail(id: UUID(), fingerprint: probe.fingerprint)
-        observed[windowID] = thumbnail
-        dismissible.removeValue(forKey: windowID)
         // 자리가 나더라도 이미 지나친 썸네일을 다시 맡기지 않는다.
-        guard pending.count < (availableSlots?() ?? 0) else { return false }
-        pending.append(PendingCapture(
-            id: thumbnail.id,
-            windowID: windowID,
-            thumbnail: probe,
-            screenFrame: screenFrame,
-            scale: scale,
-            readyAt: ContinuousClock.now.advanced(by: Self.launchDelay)
-        ))
-        if deliveryTask == nil {
-            deliveryTask = Task { [weak self] in await self?.deliverCaptures() }
+        guard pending.count < (availableSlots?() ?? 0) else {
+            observed[windowID] = thumbnail
+            dismissible.removeValue(forKey: windowID)
+            originalsAfter = Date()
+            return false
         }
-        return false
+
+        let cutoff = Date().addingTimeInterval(-60)
+        claimedOriginals = claimedOriginals.filter { $0.value > cutoff }
+        let claimed = Set(claimedOriginals.keys)
+        let since = max(Date().addingTimeInterval(-20), originalsAfter)
+        let copied = await Task.detached(priority: .userInitiated) {
+            Self.copyNewestOriginal(since: since, excluding: claimed)
+        }.value
+        guard !Task.isCancelled, isRunning else {
+            if case .copied(let url, _) = copied { try? FileManager.default.removeItem(at: url) }
+            return false
+        }
+        switch copied {
+        case .denied:
+            // 원본을 못 읽으면 썸네일 화질로 대신하지 않는다. macOS가 평소대로 저장한다.
+            setNeed(.fullDiskAccess)
+            observed[windowID] = thumbnail
+            dismissible.removeValue(forKey: windowID)
+            originalsAfter = Date()
+            return false
+        case .notYet:
+            // 원본 파일이 아직 안 생겼다. 다음 확인 때 다시 본다.
+            if accessNeed == .fullDiskAccess { setNeed(nil) }
+            return false
+        case .copied(let url, let source):
+            if accessNeed == .fullDiskAccess { setNeed(nil) }
+            claimedOriginals[source] = Date()
+            observed[windowID] = thumbnail
+            dismissible.removeValue(forKey: windowID)
+            pending.append(PendingCapture(
+                id: thumbnail.id,
+                windowID: windowID,
+                url: url,
+                thumbnail: probe,
+                screenFrame: screenFrame,
+                scale: scale,
+                readyAt: ContinuousClock.now.advanced(by: Self.launchDelay)
+            ))
+            if deliveryTask == nil {
+                deliveryTask = Task { [weak self] in await self?.deliverCaptures() }
+            }
+            return false
+        }
     }
 
     private func deliverCaptures() async {
@@ -214,20 +267,13 @@ final class ScreenshotWatcher {
         while let capture = pending.first {
             do { try await clock.sleep(until: capture.readyAt) } catch { return }
             guard !Task.isCancelled else { return }
+            pending.removeFirst()
+            let url = capture.url
             guard (availableSlots?() ?? 0) > 0 else {
-                pending.removeFirst()
+                try? FileManager.default.removeItem(at: url)
                 continue
             }
             let croppedImage = capture.thumbnail.image
-            let saved: URL? = await Task.detached(priority: .userInitiated) {
-                Self.saveToTempFolder(croppedImage)
-            }.value
-            guard !Task.isCancelled else {
-                if let saved { try? FileManager.default.removeItem(at: saved) }
-                return
-            }
-            pending.removeFirst()
-            guard let url = saved else { continue }
 
             let preview = NSImage(
                 cgImage: croppedImage,
@@ -270,6 +316,8 @@ final class ScreenshotWatcher {
     private struct PendingCapture {
         let id: UUID
         let windowID: CGWindowID
+        /// 앱 임시 폴더에 복사해 둔 원본.
+        let url: URL
         let thumbnail: ROICapture
         let screenFrame: CGRect
         let scale: CGFloat
@@ -424,32 +472,96 @@ final class ScreenshotWatcher {
         } ?? NSScreen.main ?? screens.first
     }
 
-    private nonisolated static func saveToTempFolder(_ image: CGImage) -> URL? {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mochinotch-shelf", isDirectory: true)
-        let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, image, nil)
-        guard CGImageDestinationFinalize(dest) else { return nil }
+    private enum OriginalCopy: Sendable {
+        /// 전체 디스크 접근 권한이 없어 macOS 임시 폴더를 읽지 못했다.
+        case denied
+        /// 아직 새 원본이 없다.
+        case notYet
+        case copied(URL, source: String)
+    }
+
+    /// `screencaptureui`가 썸네일을 띄우는 동안 원본을 두는 폴더.
+    private nonisolated static var captureTempRoot: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("TemporaryItems", isDirectory: true)
+    }
+
+    private nonisolated static func canReadCaptureTemp() -> Bool {
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            _ = try FileManager.default.contentsOfDirectory(atPath: captureTempRoot.path)
+            return true
+        } catch CocoaError.fileReadNoSuchFile {
+            // 한 번도 썸네일을 띄운 적이 없으면 폴더가 없다. 권한 문제는 아니다.
+            return true
         } catch {
-            return nil
+            return false
         }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let base = "스크린샷 \(formatter.string(from: Date()))"
+    }
+
+    /// 아직 가져가지 않은 가장 최근 원본을 앱 임시 폴더로 복사한다.
+    private nonisolated static func copyNewestOriginal(
+        since: Date,
+        excluding claimed: Set<String>,
+        root: URL = captureTempRoot,
+        into destination: URL = tempFolder
+    ) -> OriginalCopy {
+        let manager = FileManager.default
+        let claimed = Set(claimed.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path })
+        let folders: [String]
+        do {
+            folders = try manager.contentsOfDirectory(atPath: root.path)
+        } catch CocoaError.fileReadNoSuchFile {
+            return .notYet
+        } catch {
+            return .denied
+        }
+        let keys: [URLResourceKey] = [.creationDateKey, .contentTypeKey, .isRegularFileKey]
+        var newest: (url: URL, created: Date)?
+        for folder in folders where folder.hasPrefix("NSIRD_screencaptureui") {
+            let directory = root.appendingPathComponent(folder, isDirectory: true)
+            let files: [URL]
+            do {
+                files = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])
+            } catch CocoaError.fileReadNoPermission {
+                return .denied
+            } catch {
+                continue
+            }
+            for file in files where !claimed.contains(file.resolvingSymlinksInPath().path) {
+                guard let values = try? file.resourceValues(forKeys: Set(keys)),
+                      values.isRegularFile == true,
+                      values.contentType?.conforms(to: .image) == true,
+                      let created = values.creationDate, created > since else { continue }
+                if newest == nil || created > newest!.created { newest = (file, created) }
+            }
+        }
+        guard let source = newest?.url else { return .notYet }
+        do {
+            try manager.createDirectory(at: destination, withIntermediateDirectories: true)
+        } catch {
+            return .notYet
+        }
+        let base = source.deletingPathExtension().lastPathComponent
+        let ext = source.pathExtension.isEmpty ? "png" : source.pathExtension
         var suffix = 0
         while true {
             let name = suffix == 0 ? base : "\(base)-\(suffix)"
-            let url = dir.appendingPathComponent("\(name).png")
+            let target = destination.appendingPathComponent(name).appendingPathExtension(ext)
             do {
-                try (data as Data).write(to: url, options: .withoutOverwriting)
-                return url
+                try manager.copyItem(at: source, to: target)
+                // 썸네일이 막 뜬 순간엔 아직 쓰는 중일 수 있다. 다 읽히는 이미지인지 확인한다.
+                guard let image = CGImageSourceCreateWithURL(target as CFURL, nil),
+                      CGImageSourceGetCount(image) > 0,
+                      CGImageSourceCreateImageAtIndex(image, 0, nil) != nil else {
+                    try? manager.removeItem(at: target)
+                    return .notYet
+                }
+                return .copied(target, source: source.resolvingSymlinksInPath().path)
             } catch CocoaError.fileWriteFileExists {
                 suffix += 1
+            } catch CocoaError.fileReadNoPermission {
+                return .denied
             } catch {
-                return nil
+                return .notYet
             }
         }
     }

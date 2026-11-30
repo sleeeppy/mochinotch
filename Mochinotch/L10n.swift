@@ -86,7 +86,7 @@ enum L10n {
         case agentsTitle, agentsMove, agentsMissing, agentsConnected, agentsWillRestart, connect
         case connecting, restarting, alreadyLinked, restartedApps, linked, restartManually, terminalNext
         case hookScript, hookUnreadable, hookTranslocated, hookCodex, hookDescription
-        case shotTitle, shotOn, shotOff, shotDenied
+        case shotTitle, shotOn, shotOff, shotDenied, shotNeedsDisk
         case deviceConnected, deviceDisconnected, deviceReady, deviceGone
         case batteryLeft, batteryRight, batteryCase, batterySingle
         case shelfPreview, shelfOpenFile, shelfReveal, shelfRemove, shelfClearAll
@@ -224,6 +224,7 @@ enum L10n {
             .shotOn: "스크린샷을 찍으면 노치에 쏙 들어가요",
             .shotOff: "스크린샷을 찍어도 노치에 들어가지 않아요",
             .shotDenied: "화면 기록 권한을 켜야 스크린샷을 맡길 수 있어요",
+            .shotNeedsDisk: "원본 화질로 맡기려면 전체 디스크 접근 권한이 필요해요",
             .deviceConnected: "연결됨",
             .deviceDisconnected: "끊김",
             .deviceReady: "연결됐어요",
@@ -358,6 +359,7 @@ enum L10n {
             .shotOn: "スクショを撮るとノッチにすっと入ります",
             .shotOff: "スクショを撮ってもノッチには入りません",
             .shotDenied: "画面収録の権限をオンにするとスクショを預けられます",
+            .shotNeedsDisk: "元の画質で預けるにはフルディスクアクセスが必要です",
             .deviceConnected: "接続",
             .deviceDisconnected: "切断",
             .deviceReady: "接続しました",
@@ -492,6 +494,7 @@ enum L10n {
             .shotOn: "Screenshots pop right into the notch",
             .shotOff: "Screenshots don't go into the notch",
             .shotDenied: "Turn on Screen Recording to keep screenshots",
+            .shotNeedsDisk: "Full Disk Access keeps screenshots at full quality",
             .deviceConnected: "Connected",
             .deviceDisconnected: "Disconnected",
             .deviceReady: "Connected",
@@ -626,6 +629,7 @@ enum L10n {
             .shotOn: "截图后会一下子钻进刘海",
             .shotOff: "截图后不会放进刘海",
             .shotDenied: "打开屏幕录制权限后就能暂存截图",
+            .shotNeedsDisk: "需要完全磁盘访问权限才能以原画质暂存截图",
             .deviceConnected: "已连接",
             .deviceDisconnected: "已断开",
             .deviceReady: "已连接",

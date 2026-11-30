@@ -129,7 +129,7 @@ final class AppModel {
     /// 켜면 새 스크린샷이 오른쪽 아래에서 날아와 맡기기에 붙는다. 처음에는 꺼져 있다.
     private(set) var keepsScreenshots = UserDefaults.standard.bool(forKey: AppModel.screenshotShelfKey)
     /// 스크린샷 폴더를 읽지 못했다. 데스크탑 같은 폴더는 macOS가 한 번 허락을 받는다.
-    private(set) var screenshotAccessDenied = false
+    private(set) var screenshotAccessNeed: ScreenshotAccessNeed?
     /// 노치에 보이는 말. 맥 언어와 따로다.
     private(set) var language = AppLanguage.stored
     /// GitHub 최신 릴리즈가 이 앱보다 새로울 때.
@@ -375,8 +375,8 @@ final class AppModel {
             return self.shelfRoom
         }
         screenshots.onCapture = { [weak self] shot in self?.handleScreenshot(shot) ?? false }
-        screenshots.onAccessChange = { [weak self] denied in
-            self?.screenshotAccessDenied = denied
+        screenshots.onAccessChange = { [weak self] need in
+            self?.screenshotAccessNeed = need
         }
         if keepsScreenshots { screenshots.start() }
 
@@ -539,10 +539,10 @@ final class AppModel {
         UserDefaults.standard.set(enabled, forKey: Self.screenshotShelfKey)
         if enabled {
             screenshots.start()
-            screenshotAccessDenied = screenshots.accessDenied
+            screenshotAccessNeed = screenshots.accessNeed
         } else {
             screenshots.stop()
-            screenshotAccessDenied = false
+            screenshotAccessNeed = nil
         }
     }
 
