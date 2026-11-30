@@ -1,37 +1,27 @@
 import AppKit
-import ImageIO
 import SwiftUI
 
 /// 오른쪽 아래 스크린샷 썸네일 자리에서 노치 아래 맡기기까지 사진이 날아간다.
 /// 창은 노치 판 바로 아래 층에 깔린다. 그래서 마지막에 사진 위쪽이 노치 뒤로 쏙 숨는다.
 @MainActor
-final class ScreenshotFlight {
-    static let shared = ScreenshotFlight()
-
-    private var window: NSPanel?
-    private var hideTask: Task<Void, Never>?
-
+enum ScreenshotFlight {
     /// `end`는 노치 아래 맨 앞 사진의 가운데. 둘 다 화면 왼쪽 위가 원점인 창 좌표다.
     /// 도착하면 `landed`를 부르고, 맡기기가 같은 자리에 사진을 그린 다음 창을 걷는다.
-    func fly(image: NSImage, on screen: CGRect, start: CGRect, end: CGPoint, landed: @escaping () -> Void) {
-        hideTask?.cancel()
-        let panel = window ?? Self.makeWindow()
-        window = panel
+    static func fly(image: NSImage, on screen: CGRect, start: CGRect, end: CGPoint, landed: @escaping () -> Void) {
+        let panel = makeWindow()
         panel.setFrame(screen, display: false)
         let plan = FlightPlan(start: start, end: end, card: ShelfLayout.card)
         let view = ScreenshotFlightView(image: image, plan: plan, began: Date())
         panel.contentView = NSHostingView(rootView: view)
         panel.orderFrontRegardless()
 
-        hideTask = Task { [weak self] in
+        Task {
             try? await Task.sleep(for: .seconds(plan.duration))
-            guard !Task.isCancelled else { return }
             landed()
             // 맡기기가 같은 자리에 사진을 그릴 때까지 한 프레임 남짓 겹쳐 둔다.
             try? await Task.sleep(for: .milliseconds(90))
-            guard !Task.isCancelled, let self else { return }
-            self.window?.orderOut(nil)
-            self.window?.contentView = nil
+            panel.orderOut(nil)
+            panel.contentView = nil
         }
     }
 
@@ -52,18 +42,6 @@ final class ScreenshotFlight {
         panel.animationBehavior = .none
         panel.isReleasedWhenClosed = false
         return panel
-    }
-
-    /// 큰 스크린샷을 통째로 그리면 첫 프레임이 늦다. 날아가는 동안 보일 만큼만 줄여 읽는다.
-    nonisolated static func thumbnail(_ url: URL, maxPixel: CGFloat) -> NSImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
     /// macOS가 지금 띄워 둔 오른쪽 아래 썸네일 창의 실제 위치. 못 찾으면 계산한 자리로 돌아간다.

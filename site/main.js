@@ -751,8 +751,6 @@ async function latestRelease() {
     document.querySelectorAll('[data-download="win"]').forEach((a) => {
       if (exe) a.href = exe.browser_download_url;
     });
-    const label = document.getElementById('version-label');
-    if (label && release.tag_name) label.textContent = `최신 버전 ${release.tag_name}.`;
   } catch {
     // 막혀 있으면 릴리즈 페이지로 간다
   }

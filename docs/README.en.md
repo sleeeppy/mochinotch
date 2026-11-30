@@ -82,7 +82,7 @@ Notifications, finished work, and charging history stack newest first. Press an 
 
 Drag a file toward the notch and it drops down to make a place to drop. Drop it on **Keep** on the right and the bottom of the photo peeks out under the notch. You can swap the two sides in Settings. <br/>
 
-Turn on **Settings → Keep screenshots** and the thumbnail in the bottom-right corner is pulled up into the notch the moment you take a screenshot. The system thumbnail goes away at the same time, and the screenshot stays on the notch instead of your screenshot folder. Drag it wherever you need it. When Keep is full, the oldest screenshot card leaves first.
+Turn on **Settings → Keep screenshots** to send the thumbnail in the bottom-right corner to the notch. Screenshots taken in quick succession fill the available slots one at a time. Once Keep holds three cards, macOS handles any further screenshots as usual. Drag a card wherever you need it.
 
 - **Click**: opens Quick Look.
 - **Hover and press X**: only that card tucks back into the notch. The file is not deleted.
