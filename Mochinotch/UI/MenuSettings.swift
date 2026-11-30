@@ -45,11 +45,17 @@ struct SettingsView: View {
                     title: model.text(.shotTitle),
                     subtitle: !model.keepsScreenshots
                         ? model.text(.shotOff)
-                        : model.screenshotAccessDenied ? model.text(.shotDenied) : model.text(.shotOn),
+                        : model.screenshotAccessNeed == .screenRecording ? model.text(.shotDenied)
+                        : model.screenshotAccessNeed == .fullDiskAccess ? model.text(.shotNeedsDisk)
+                        : model.text(.shotOn),
                     isOn: model.keepsScreenshots
                 ) {
                     model.setKeepsScreenshots(!model.keepsScreenshots)
-                    if model.screenshotAccessDenied { model.requestScreenRecording() }
+                    switch model.screenshotAccessNeed {
+                    case .screenRecording: model.requestScreenRecording()
+                    case .fullDiskAccess: model.openFullDiskAccessSettings()
+                    case nil: break
+                    }
                 }
                 SettingsDivider()
                 SettingsRow(
