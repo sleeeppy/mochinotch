@@ -42,6 +42,7 @@ sealed class ToastWindow : Window
     double height;
     bool looping;
     bool parked = true;
+    int parkGeneration;
     double lastFrame;
     double? hoverSince;
 
@@ -213,19 +214,32 @@ sealed class ToastWindow : Window
         if (parked)
         {
             parked = false;
+            parkGeneration++;
             Place();
+            if (!IsVisible)
+            {
+                Show();
+                WindowChrome.Passive(this);
+            }
             KeepAbove();
         }
         return true;
     }
 
-    /// <summary>처음 띄울 때의 지연과 테두리 번쩍임을 없애려고 화면 밖에 미리 띄워 둔다.</summary>
+    /// <summary>
+    /// 처음 띄울 때의 지연과 테두리 번쩍임을 없애려고 화면 밖에서 한 번 그려 본 뒤 숨긴다.
+    /// </summary>
     public void Prepare()
     {
         Position = Offscreen;
         Show();
+        HideWhenCleared();
     }
 
+    /// <summary>
+    /// 알림이 없으면 창을 아예 숨긴다. 화면 밖에 띄워만 두면 절전 해제나 모니터 변경 때
+    /// Windows가 창을 화면 안으로 끌어와, 빈 투명 창이 옛 화면을 붙든 채 위에 남는다.
+    /// </summary>
     void Park()
     {
         if (parked) return;
@@ -234,6 +248,17 @@ sealed class ToastWindow : Window
         plate.InvalidateVisual();
         face.Opacity = 0;
         Position = Offscreen;
+        HideWhenCleared();
+    }
+
+    /// <summary>빈 판이 한 번 그려진 다음 숨긴다. 다시 띄울 때 지난 알림이 번쩍이지 않는다.</summary>
+    void HideWhenCleared()
+    {
+        var generation = parkGeneration;
+        RequestAnimationFrame(_ => RequestAnimationFrame(_ =>
+        {
+            if (parked && generation == parkGeneration && IsVisible) Hide();
+        }));
     }
 
     void Bind(AgentNote note)
