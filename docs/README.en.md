@@ -132,7 +132,7 @@ Press the gear and no separate window appears. The notch grows a little and sett
 - **Permissions · AI**: opens the first-time permission screen again. It shows how many items are still off.
 - **Guide**: next to the version at the bottom. Opens this page.
 - **Keep on the left**: when on, Keep is on the left and AirDrop is on the right. Off is the other way around.
-- **Keep screenshots**: new screenshots go to Keep on the notch instead of your screenshot folder. Off by default. It needs **Screen Recording** to spot the bottom-right thumbnail and **Full Disk Access** to keep the original at full quality. Without Full Disk Access, macOS saves screenshots as usual instead.
+- **Keep screenshots**: new screenshots go to Keep on the notch instead of your screenshot folder. Off by default. It needs **Screen Recording** to spot the bottom-right thumbnail. While it’s on, the macOS thumbnail closes after one second and the original goes to the notch at full quality instead of staying in your screenshot folder.
 - **Language**: Korean, Japanese, English, or Chinese. The words on the notch change immediately.
 
 ---
@@ -155,7 +155,7 @@ The first time you launch, the notch opens **First-time permissions** after the 
 
 | Permission | What it’s for | Without it |
 |---|---|---|
-| **Full Disk Access** | Reads Notification Center history to show notifications on the notch, and keeps original screenshots | Other apps’ notifications don’t appear, and macOS saves screenshots as usual. Charging and finished AI work still do |
+| **Full Disk Access** | Reads Notification Center history and shows notifications on the notch | Other apps’ notifications don’t appear. Charging and finished AI work still do |
 | **Accessibility** | Reads a banner as soon as it appears, and marks it read when you open the chat or the Dock badge clears | Notifications arrive a little later, and read ones stay on the notch longer |
 | **Screen Recording** | Draws the screen-edge glow when work finishes | Only that glow is missing. The notch-edge light still plays |
 
