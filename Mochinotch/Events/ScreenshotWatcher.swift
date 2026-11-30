@@ -67,8 +67,9 @@ final class ScreenshotWatcher {
 
     /// 우측 하단에 썸네일이 등장한 뒤 모션을 시작하기까지의 대기 시간.
     private static let launchDelay: Duration = .seconds(1.0)
-    /// 썸네일을 눌러 마크업을 하는 등 저장이 늦어지면 이만큼만 기다린다.
+    /// 원본을 기다리는 시간. 썸네일을 눌러 마크업 창이 떠 있는 동안은 닫힐 때까지 기다린다.
     private static let originalTimeout: TimeInterval = 30
+    private static let markupTimeout: TimeInterval = 30 * 60
     nonisolated private static let uiBundleID = "com.apple.screencaptureui"
 
     /// 앱이 임시로 스크린샷을 보관하는 폴더.
@@ -324,7 +325,9 @@ final class ScreenshotWatcher {
 
     private func takeOriginals() async {
         let now = Date()
-        while let first = waiting.first, now.timeIntervalSince(first.seenAt) > Self.originalTimeout {
+        // macOS 화면이 떠 있으면(마크업 등) 닫힐 때 저장되니 더 기다린다.
+        let limit = pollTask != nil ? Self.markupTimeout : Self.originalTimeout
+        while let first = waiting.first, now.timeIntervalSince(first.seenAt) > limit {
             waiting.removeFirst()
             if pending.contains(where: { $0.placeholder == first.placeholder }) {
                 pending.removeAll { $0.placeholder == first.placeholder }
@@ -643,31 +646,39 @@ final class ScreenshotWatcher {
     }
 }
 
-/// 기능이 켜져 있는 동안만 macOS 썸네일이 1초 뒤 닫히게 한다. 닫힐 때 원본이 저장되기 때문이다.
-/// `screencaptureui`는 켜질 때 값을 읽는다. 원래 값은 따로 적어 두었다가 끄거나 앱을 닫을 때 되돌린다.
+/// 기능이 켜져 있는 동안만 macOS 썸네일이 1초 뒤, 옆으로 밀려 나가는 모습 없이 닫히게 한다.
+/// 닫힐 때 원본이 저장되기 때문이다. `screencaptureui`는 켜질 때 값을 읽는다.
+/// 원래 값은 따로 적어 두었다가 끄거나 앱을 닫을 때 되돌린다.
 enum ThumbnailTiming {
     private static let domain = "com.apple.screencaptureui" as CFString
-    private static let key = "thumbnailExpiration" as CFString
-    private static let backupKey = "screenshotThumbnailExpirationBackup"
+    /// (macOS 설정 키, 원래 값을 적어 둘 키, 켜 둘 값)
+    private static let settings: [(key: String, backup: String, value: Double)] = [
+        ("thumbnailExpiration", "screenshotThumbnailExpirationBackup", 1),
+        ("thumbnailDismissDuration", "screenshotThumbnailDismissBackup", 0),
+    ]
     /// 원래 값이 없었다는 표시.
     private static let absent = -1.0
-    static let seconds = 1.0
 
     static func shorten() {
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: backupKey) == nil {
-            let current = (CFPreferencesCopyAppValue(key, domain) as? NSNumber)?.doubleValue
-            defaults.set(current ?? absent, forKey: backupKey)
+        for setting in settings {
+            let key = setting.key as CFString
+            if defaults.object(forKey: setting.backup) == nil {
+                let current = (CFPreferencesCopyAppValue(key, domain) as? NSNumber)?.doubleValue
+                defaults.set(current ?? absent, forKey: setting.backup)
+            }
+            CFPreferencesSetAppValue(key, setting.value as CFNumber, domain)
         }
-        CFPreferencesSetAppValue(key, seconds as CFNumber, domain)
         CFPreferencesAppSynchronize(domain)
     }
 
     static func restore() {
         let defaults = UserDefaults.standard
-        guard let saved = defaults.object(forKey: backupKey) as? Double else { return }
-        CFPreferencesSetAppValue(key, saved < 0 ? nil : saved as CFNumber, domain)
+        for setting in settings {
+            guard let saved = defaults.object(forKey: setting.backup) as? Double else { continue }
+            CFPreferencesSetAppValue(setting.key as CFString, saved < 0 ? nil : saved as CFNumber, domain)
+            defaults.removeObject(forKey: setting.backup)
+        }
         CFPreferencesAppSynchronize(domain)
-        defaults.removeObject(forKey: backupKey)
     }
 }

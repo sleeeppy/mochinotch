@@ -173,6 +173,7 @@ final class DuoPulse: NSObject {
             panel.backgroundColor = .black
             panel.hasShadow = false
             panel.ignoresMouseEvents = true
+            panel.canHide = false
             panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             panel.isReleasedWhenClosed = false

@@ -39,6 +39,7 @@ enum ScreenshotFlight {
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 2)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.ignoresMouseEvents = true
+        panel.canHide = false
         panel.animationBehavior = .none
         panel.isReleasedWhenClosed = false
         return panel

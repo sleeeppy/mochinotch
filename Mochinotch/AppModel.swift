@@ -2021,6 +2021,7 @@ struct ReleaseNotes: Equatable {
             return
         }
         shelf[index].url = original
+        ShelfPreview.shared.replace(placeholder, with: original)
         loadThumbnail(for: shelf[index])
     }
 
