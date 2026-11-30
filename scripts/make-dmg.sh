@@ -14,6 +14,19 @@ if [ -z "$app" ] || [ ! -d "$app/Contents/MacOS" ]; then
 fi
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# 인앱 업데이트는 설치된 앱과 같은 인증서로 서명된 앱만 받는다.
+# Xcode 빌드는 ad-hoc 서명이라, 그대로 올리면 업데이트가 릴리즈 페이지로 넘어간다.
+identity_name="${MOCHINOTCH_APP_IDENTITY:-Mochinotch Local}"
+identity="$(security find-identity -p codesigning | awk -v name="\"$identity_name\"" 'index($0, name) { print $2; exit }')"
+if [ -n "$identity" ]; then
+  codesign --force --sign "$identity" "$app"
+fi
+if ! codesign -dvv "$app" 2>&1 | grep -q "^Authority=$identity_name\$"; then
+  echo "앱이 '$identity_name' 인증서로 서명되지 않았어요. 이대로 올리면 인앱 업데이트가 실패해요." >&2
+  exit 1
+fi
+
 version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
 volume="Mochinotch $version"
 out="$root/build/Mochinotch-$version.dmg"
