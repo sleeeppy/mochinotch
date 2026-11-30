@@ -47,6 +47,8 @@ final class IslandPanelController {
         panel.animationBehavior = .none
         panel.isMovable = false
         panel.hidesOnDeactivate = false
+        // 훑어보기를 닫으면 앞 앱으로 돌아가려고 앱을 숨긴다. 노치까지 같이 숨으면 맡긴 사진이 사라진 것처럼 보인다.
+        panel.canHide = false
         panel.ignoresMouseEvents = true
         panel.isReleasedWhenClosed = false
         panel.titleVisibility = .hidden
