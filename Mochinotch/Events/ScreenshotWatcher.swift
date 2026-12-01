@@ -247,8 +247,11 @@ final class ScreenshotWatcher {
         guard probe.localRect.maxX < windowWidth - 4 else { return }
         let now = Date()
         if let previous = observed[windowID] {
-            let sameSpot = abs(previous.rect.minX - probe.localRect.minX) < 1 && abs(previous.rect.minY - probe.localRect.minY) < 1
-                && abs(previous.rect.height - probe.localRect.height) < 1
+            let sameRow = abs(previous.rect.minY - probe.localRect.minY) < 1 && abs(previous.rect.height - probe.localRect.height) < 1
+            // 밀려 나가기 시작한 첫 모습은 아직 화면 끝에 닿지 않는다. 자리 잡았던 위치보다 오른쪽이면 같은 썸네일이다.
+            // 자리 잡았던 위치를 그대로 두어야 뒤이은 모습도 같은 썸네일로 본다.
+            if sameRow, probe.localRect.minX > previous.rect.minX + 1 { return }
+            let sameSpot = sameRow && abs(previous.rect.minX - probe.localRect.minX) < 1
             // 나타나며 흐려지던 첫 모습이 자리를 잡은 것이다.
             if sameSpot, now.timeIntervalSince(previous.seenAt) < 0.35 || Self.isSimilar(previous.fingerprint, probe.fingerprint) {
                 observed[windowID] = SeenThumbnail(rect: probe.localRect, fingerprint: probe.fingerprint, seenAt: previous.seenAt)
@@ -369,6 +372,13 @@ final class ScreenshotWatcher {
             } else {
                 leftFiles.insert(file.path)
             }
+        }
+        // macOS는 썸네일이 닫힐 때 저장하고, 마크업 창도 `screencaptureui` 안에 뜬다.
+        // 꺼지고 3초가 지나도 원본이 없으면 더는 오지 않는다. 빈 카드를 30초나 두지 않는다.
+        if pollTask == nil, let ended = captureUIEndedAt, Date().timeIntervalSince(ended) >= 3 {
+            let flown = waiting.filter { card in !pending.contains { $0.placeholder == card.placeholder } }
+            waiting.removeAll { card in flown.contains { $0.placeholder == card.placeholder } }
+            flown.forEach { onOriginal?($0.placeholder, nil) }
         }
     }
 
