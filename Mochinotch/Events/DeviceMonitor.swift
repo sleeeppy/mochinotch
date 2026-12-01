@@ -112,6 +112,11 @@ enum DeviceEvent: Equatable {
     case battery(address: String, DeviceBattery)
 }
 
+/// IOBluetooth 큐에서 받은 기기를 메인 스레드로 넘길 때 쓴다. 메인에서만 읽는다.
+private struct DeviceBox: @unchecked Sendable {
+    let device: IOBluetoothDevice
+}
+
 /// 블루투스 기기 연결과 끊김을 알린다. 켤 때 이미 붙어 있던 기기와, 잠자기에서 깨어나며 다시 붙는 기기는 조용히 넘긴다.
 @MainActor
 final class DeviceMonitor: NSObject {
@@ -159,7 +164,27 @@ final class DeviceMonitor: NSObject {
         wakeObserver = nil
     }
 
-    @objc private func deviceConnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+    /// IOBluetooth는 연결 알림을 자기 큐(`coordinatorQueue`)에서 보낸다. 그대로 창을 건드리면 macOS가 앱을 끈다.
+    /// 그래서 알림은 메인 스레드로 넘겨서 처리한다.
+    @objc nonisolated private func deviceConnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        let box = DeviceBox(device: device)
+        Self.onMain { [weak self] in self?.connected(box.device) }
+    }
+
+    @objc nonisolated private func deviceDisconnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        let box = DeviceBox(device: device)
+        Self.onMain { [weak self] in self?.disconnected(box.device) }
+    }
+
+    nonisolated private static func onMain(_ work: @escaping @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { work() }
+        } else {
+            DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
+        }
+    }
+
+    private func connected(_ device: IOBluetoothDevice) {
         let info = Self.info(device)
         if disconnectNotes[info.address] == nil {
             disconnectNotes[info.address] = device.register(
@@ -172,7 +197,7 @@ final class DeviceMonitor: NSObject {
         watchBattery(device, address: info.address, known: info.battery)
     }
 
-    @objc private func deviceDisconnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+    private func disconnected(_ device: IOBluetoothDevice) {
         let info = Self.info(device)
         disconnectNotes.removeValue(forKey: info.address)?.unregister()
         batteryTasks.removeValue(forKey: info.address)?.cancel()
