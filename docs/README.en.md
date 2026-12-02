@@ -1,3 +1,9 @@
+<div align="center">
+
+> [한국어](../README.md) · **English** · [日本語](README.ja.md) · [中文](README.zh.md)
+
+</div>
+
 <p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="images/hero.png" alt="Mochinotch. The collapsed notch shows a finished Cursor task on the left and Slack and Messages badges on the right">
@@ -14,10 +20,6 @@
   <a href="https://github.com/sleeeppy/mochinotch/releases/latest"><img src="https://img.shields.io/github/v/release/sleeeppy/mochinotch?style=flat-square&label=release&color=8f7bff" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?style=flat-square" alt="macOS 14 or later">
   <a href="../LICENSE"><img src="https://img.shields.io/github/license/sleeeppy/mochinotch?style=flat-square&color=555" alt="GPL-3.0"></a>
-</p>
-
-<p align="center">
-  <a href="../README.md">한국어</a> · <b>English</b> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">中文</a>
 </p>
 
 ---
