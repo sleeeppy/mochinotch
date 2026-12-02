@@ -1,3 +1,9 @@
+<div align="center">
+
+> **한국어** · [English](docs/README.en.md) · [日本語](docs/README.ja.md) · [中文](docs/README.zh.md)
+
+</div>
+
 <p align="center">
   <a href="https://youtu.be/bSZQH6v812w">
     <img src="docs/images/hero.png" alt="Mochinotch. 맥북 노치를 말랑한 다이나믹 아일랜드로. 노치 왼쪽에 Cursor 작업 완료, 오른쪽에 Slack과 메시지 알림 배지가 떠 있는 모습">
@@ -14,10 +20,6 @@
   <a href="https://github.com/sleeeppy/mochinotch/releases/latest"><img src="https://img.shields.io/github/v/release/sleeeppy/mochinotch?style=flat-square&label=release&color=8f7bff" alt="최신 릴리즈"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?style=flat-square" alt="macOS 14 이상">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/sleeeppy/mochinotch?style=flat-square&color=555" alt="GPL-3.0"></a>
-</p>
-
-<p align="center">
-  <b>한국어</b> · <a href="docs/README.en.md">English</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.zh.md">中文</a>
 </p>
 
 ---
