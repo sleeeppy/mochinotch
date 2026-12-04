@@ -41,6 +41,9 @@ enum DeviceKind: String, Equatable {
             ?? "dot.radiowaves.left.and.right"
     }
 
+    /// iPhone은 핫스팟, Handoff, 연속성 기능 때문에 수시로 붙었다 떨어진다. 알릴 만한 연결이 아니다.
+    var announces: Bool { self != .phone }
+
     /// 귀에 꽂는 오디오. 좌우 배터리를 따로 보여 준다.
     var isAudio: Bool {
         switch self {
@@ -62,6 +65,7 @@ enum DeviceKind: String, Equatable {
         if lower.contains("keyboard") || lower.contains("키보드") { return .keyboard }
         if lower.contains("controller") || lower.contains("dualsense") || lower.contains("dualshock") { return .gameController }
         if lower.contains("watch") { return .watch }
+        if lower.contains("iphone") { return .phone }
         switch major {
         case 0x04:
             // 오디오. 5는 스피커, 그 밖에는 머리에 쓰는 것으로 본다.
@@ -192,7 +196,7 @@ final class DeviceMonitor: NSObject {
                 selector: #selector(deviceDisconnected(_:device:))
             )
         }
-        guard shouldAnnounce(info.address, connected: true) else { return }
+        guard info.kind.announces, shouldAnnounce(info.address, connected: true) else { return }
         onEvent?(.connected(info))
         watchBattery(device, address: info.address, known: info.battery)
     }
@@ -201,7 +205,7 @@ final class DeviceMonitor: NSObject {
         let info = Self.info(device)
         disconnectNotes.removeValue(forKey: info.address)?.unregister()
         batteryTasks.removeValue(forKey: info.address)?.cancel()
-        guard shouldAnnounce(info.address, connected: false) else { return }
+        guard info.kind.announces, shouldAnnounce(info.address, connected: false) else { return }
         onEvent?(.disconnected(DeviceInfo(address: info.address, name: info.name, kind: info.kind, battery: nil)))
     }
 
