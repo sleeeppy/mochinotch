@@ -90,6 +90,8 @@ Turn on **Settings → Keep screenshots** to send the thumbnail in the bottom-ri
 - **Hover and press X**: only that card tucks back into the notch. The file is not deleted.
 - **Hold ⌘ and press X**: the X turns red and clears every card.
 - **Hold ⌘ and drag**: takes all kept files out at once.
+- **Hold ⇧ and click**: sends that file with AirDrop right away.
+- **Hold ⌘⇧ and click**: sends every kept file with AirDrop.
 - **Right-click**: open the file, show it in Finder, or remove it from the notch.
 
 <p align="center">

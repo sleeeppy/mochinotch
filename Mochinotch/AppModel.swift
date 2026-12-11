@@ -2354,6 +2354,19 @@ struct ReleaseNotes: Equatable {
         ShelfPreview.shared.show(ordered.map(\.url), selecting: index)
     }
 
+    /// ⇧를 누른 채 누르면 그 파일을, ⌘⇧면 맡긴 파일을 모두 AirDrop으로 보낸다. 파일은 노치에 그대로 둔다.
+    func airDropFromShelf(_ id: ShelfItem.ID, all: Bool) {
+        let items = all ? Array(shelf.reversed()) : shelf.filter { $0.id == id }
+        let files = items
+            .filter { !dismissingShelfIDs.contains($0.id) }
+            .map(\.url)
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !files.isEmpty, sendViaAirDrop(files) else {
+            NSSound.beep()
+            return
+        }
+    }
+
     func openShelfFile(_ id: ShelfItem.ID) {
         guard let item = shelf.first(where: { $0.id == id }) else { return }
         NSWorkspace.shared.open(item.url)

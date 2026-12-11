@@ -161,7 +161,13 @@ private struct ShelfTuck: View {
                     .allowsHitTesting(!dismissing)
                     .animation(.spring(response: 0.28, dampingFraction: 0.86), value: dismissing)
                     .onTapGesture {
-                        model.previewShelf(item.id)
+                        // ⇧는 이 파일을, ⌘⇧는 맡긴 파일을 모두 바로 AirDrop으로 보낸다.
+                        let flags = NSEvent.modifierFlags
+                        if flags.contains(.shift) {
+                            model.airDropFromShelf(item.id, all: flags.contains(.command))
+                        } else {
+                            model.previewShelf(item.id)
+                        }
                     }
                     .gesture(drag([item.id]))
                     // 날아온 스크린샷은 같은 자리에 이미 그려져 있고, 빼기는 위로 쏙 들어간 뒤 제거한다.
