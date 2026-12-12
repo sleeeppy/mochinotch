@@ -126,12 +126,17 @@ private struct ShelfTuck: View {
                 let lifted = open && !dismissing && hoveredCard == item.id
                 let scale = dismissing ? baseScale * 0.76 : baseScale * (focused ? 1.22 : (lifted ? 1.04 : 1))
                 let offsetY: CGFloat = dismissing ? -(reach + card + 18) : (focused ? 6 + approach * 8 : 0)
-                ShelfCard(item: item, grabbed: model.shelfGrabsAll)
+                // ⇧면 커서 아래 카드가, ⌘⇧면 모든 카드가 AirDrop 색으로 바뀐다.
+                let airDropping = !dismissing && model.shelfAirDropArmed
+                    && (model.shelfAirDropAll || hoveredCard == item.id)
+                ShelfCard(item: item, grabbed: model.shelfGrabsAll, airDropping: airDropping)
                     .overlay(alignment: .bottomTrailing) {
                         // ⌘를 누르고 있으면 X가 빨개지고, 누르면 맡긴 사진을 모두 뺀다.
-                        ShelfRemoveButton(clearsAll: model.shelfGrabsAll) {
+                        let clearsAll = model.shelfGrabsAll || (model.shelfAirDropAll && model.shelf.count > 1)
+                        ShelfRemoveButton(clearsAll: clearsAll) {
                             hoveredCard = nil
-                            if NSEvent.modifierFlags.contains(.command) {
+                            let flags = (NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags)
+                            if flags.contains(.command) || clearsAll {
                                 model.removeAllFromShelf()
                             } else {
                                 model.removeFromShelf(item.id)
@@ -162,9 +167,12 @@ private struct ShelfTuck: View {
                     .animation(.spring(response: 0.28, dampingFraction: 0.86), value: dismissing)
                     .onTapGesture {
                         // ⇧는 이 파일을, ⌘⇧는 맡긴 파일을 모두 바로 AirDrop으로 보낸다.
-                        let flags = NSEvent.modifierFlags
-                        if flags.contains(.shift) {
-                            model.airDropFromShelf(item.id, all: flags.contains(.command))
+                        // 클릭 순간의 이벤트 키, 현재 키, 직전 화면 표시 상태를 모두 확인해 키를 떼는 찰나에도 놓치지 않는다.
+                        let flags = (NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags)
+                        let shift = flags.contains(.shift) || model.shelfAirDropArmed
+                        let all = flags.contains(.command) || model.shelfAirDropAll
+                        if shift {
+                            model.airDropFromShelf(item.id, all: all)
                         } else {
                             model.previewShelf(item.id)
                         }
@@ -188,6 +196,12 @@ private struct ShelfTuck: View {
                     // 접혀 있을 때도 사진 옆에 붙인다. 사진 위에 얹으면 기울어진 사진 모서리에 숫자가 가린다.
                     .offset(x: rightEdge + (open ? gap : 1) + ShelfBadge.size / 2, y: badgeY)
                     .zIndex(10)
+                    .onTapGesture {
+                        let flags = (NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags)
+                        if flags.contains(.shift) || model.shelfAirDropArmed, let first = model.shelf.last {
+                            model.airDropFromShelf(first.id, all: true)
+                        }
+                    }
                     .gesture(drag(model.shelf.map(\.id)))
             }
         }
@@ -244,6 +258,8 @@ private struct ShelfTuck: View {
 
     private func drag(_ ids: [ShelfItem.ID]) -> some Gesture {
         DragGesture(minimumDistance: 3).onChanged { _ in
+            // ⇧를 누른 채 AirDrop 클릭을 하려다 살짝 미끄러졌을 때 드래그가 가로채지 않게 한다.
+            guard !model.shelfAirDropArmed, !NSEvent.modifierFlags.contains(.shift) else { return }
             model.dragFromShelf(ids)
         }
     }
@@ -302,6 +318,8 @@ private struct ShelfCard: View {
     let item: ShelfItem
     /// ⌘를 눌러 같이 끌려 나갈 사진은 테두리가 맡기기 색으로 바뀐다.
     var grabbed = false
+    /// ⇧를 눌러 AirDrop으로 보낼 사진은 테두리가 AirDrop 파랑으로 바뀌고 옅게 빛난다.
+    var airDropping = false
 
     var body: some View {
         let inner = ShelfLayout.card - 4
@@ -319,9 +337,12 @@ private struct ShelfCard: View {
         .frame(width: inner, height: inner)
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(grabbed ? IslandColor.shelf : .white))
-        .shadow(color: .black.opacity(0.28), radius: 2.5, y: 1)
-        .scaleEffect(grabbed ? 1.06 : 1)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(airDropping ? IslandColor.airDrop : grabbed ? IslandColor.shelf : .white)
+        )
+        .shadow(color: airDropping ? IslandColor.airDrop.opacity(0.75) : .black.opacity(0.28), radius: airDropping ? 6 : 2.5, y: airDropping ? 0 : 1)
+        .scaleEffect(grabbed || airDropping ? 1.06 : 1)
         .contentShape(Rectangle())
     }
 }
