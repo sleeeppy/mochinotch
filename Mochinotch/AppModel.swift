@@ -188,6 +188,9 @@ final class AppModel {
     private(set) var shelfFocus: Int?
     /// 벌어진 채로 ⌘를 누르고 있으면 어느 사진을 끌어도 전부 꺼낸다.
     private(set) var shelfGrabsAll = false
+    /// ⇧를 누르고 있다. 누르면 미리보기 대신 AirDrop으로 보낸다. ⌘도 같이면 맡긴 파일 전부다.
+    private(set) var shelfAirDropArmed = false
+    private(set) var shelfAirDropAll = false
     private var shelfModifierTimer: Timer?
     private var shelfCloseTask: Task<Void, Never>?
     var shelfRoom: Int { ShelfLayout.maxCards - shelf.count - flyingScreenshots.count }
@@ -2361,7 +2364,7 @@ struct ReleaseNotes: Equatable {
             .filter { !dismissingShelfIDs.contains($0.id) }
             .map(\.url)
             .filter { FileManager.default.fileExists(atPath: $0.path) }
-        guard !files.isEmpty, sendViaAirDrop(files) else {
+        guard !files.isEmpty, sendViaAirDrop(files, delay: .zero) else {
             NSSound.beep()
             return
         }
@@ -2468,20 +2471,28 @@ struct ReleaseNotes: Equatable {
             shelfModifierTimer?.invalidate()
             shelfModifierTimer = nil
         }
-        let grabsAll = shelfOpen && shelf.count > 1 && NSEvent.modifierFlags.contains(.command)
-        guard shelfGrabsAll != grabsAll else { return }
+        let flags = NSEvent.modifierFlags
+        let shift = shelfOpen && flags.contains(.shift)
+        let command = flags.contains(.command)
+        let grabsAll = shelfOpen && shelf.count > 1 && command && !shift
+        let airDropAll = shift && command
+        guard shelfGrabsAll != grabsAll || shelfAirDropArmed != shift || shelfAirDropAll != airDropAll else { return }
         withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) {
             shelfGrabsAll = grabsAll
+            shelfAirDropArmed = shift
+            shelfAirDropAll = airDropAll
         }
     }
 
-    private func sendViaAirDrop(_ files: [URL]) -> Bool {
+    private func sendViaAirDrop(_ files: [URL], delay: Duration = .milliseconds(450)) -> Bool {
         guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: files) else {
             return false
         }
-        // AirDrop 창을 띄우는 동안 화면이 멈춘다. 그 사이에 접히면 접힘이 건너뛰어지니, 다 접은 뒤에 연다.
+        // 드롭 존에서 놓을 때는 AirDrop 창이 화면을 멈추기 전에 노치가 다 접히도록 잠깐 기다린다.
         Task {
-            try? await Task.sleep(for: .milliseconds(450))
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
             NSApp.activate(ignoringOtherApps: true)
             service.perform(withItems: files)
         }
