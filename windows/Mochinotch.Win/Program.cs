@@ -113,7 +113,7 @@ public class App : Application
     readonly Stopwatch clock = Stopwatch.StartNew();
     IslandModel? model;
     EventServer? server;
-    EdgeWindow? edge;
+    EdgeOverlay? edge;
     ToastWindow? toast;
     SettingsWindow? settings;
     TrayIcon? tray;
@@ -134,7 +134,7 @@ public class App : Application
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             model = new IslandModel();
-            edge = new EdgeWindow();
+            edge = new EdgeOverlay();
             toast = new ToastWindow(model, () => clock.Elapsed.TotalSeconds);
             toast.Prepare();
             settings = new SettingsWindow(model);
@@ -184,7 +184,7 @@ public class App : Application
         if (model == null || timer == null) return;
         var now = clock.Elapsed.TotalSeconds;
         model.Tick(now);
-        edge?.Sync(model);
+        edge?.Sync(model, toast?.Screens ?? settings?.Screens);
         toast?.Wake();
         settings?.Sync();
         var busy = model.EdgeVisible || model.Toasts(now).Count > 0 || toast?.Active == true;

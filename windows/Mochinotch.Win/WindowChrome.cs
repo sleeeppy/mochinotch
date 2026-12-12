@@ -6,10 +6,17 @@ namespace Mochinotch.Win;
 static class WindowChrome
 {
     const int ExStyle = -20;
-    const int Layered = 0x00080000;
-    const int Transparent = 0x00000020;
-    const int Tool = 0x00000080;
-    const int NoActivate = 0x08000000;
+    const nint Layered = 0x00080000;
+    const nint Transparent = 0x00000020;
+    const nint Tool = 0x00000080;
+    const nint NoActivate = 0x08000000;
+    const nint NoRedirectionBitmap = 0x00200000;
+    const uint LwaAlpha = 0x00000002;
+    const uint SwpNoSize = 0x0001;
+    const uint SwpNoMove = 0x0002;
+    const uint SwpNoActivate = 0x0010;
+    const uint SwpFrameChanged = 0x0020;
+    static readonly nint HwndTopmost = new(-1);
 
     public static void HideDock()
     {
@@ -32,6 +39,7 @@ static class WindowChrome
         if (!OperatingSystem.IsWindows()) return;
         SetExStyle(handle, Tool | NoActivate);
         Bare(window);
+        ApplyFrame(handle, topmost: true);
     }
 
     /// <summary>Windows 11이 테두리 없는 창에도 그리는 둥근 모서리와 1px 테두리를 끈다.</summary>
@@ -50,15 +58,55 @@ static class WindowChrome
         var handle = window.TryGetPlatformHandle()?.Handle ?? 0;
         if (handle == 0) return;
         if (OperatingSystem.IsWindows())
-            SetExStyle(handle, Layered | Transparent | Tool | NoActivate);
+        {
+            var current = GetWindowLongPtr(handle, ExStyle);
+            // DirectComposition 창(WS_EX_NOREDIRECTIONBITMAP)에 WS_EX_LAYERED를 임의로 얹으면
+            // 일부 Windows 11/GPU 환경에서 창 전체가 그려지지 않는다.
+            // 레거시 창에만 WS_EX_LAYERED를 켜고 불투명도 255를 명시한다.
+            var hasNoRedirection = (current & NoRedirectionBitmap) != 0;
+            var extra = Transparent | Tool | NoActivate;
+            if (!hasNoRedirection) extra |= Layered;
+            SetWindowLongPtr(handle, ExStyle, current | extra);
+            if (!hasNoRedirection)
+                SetLayeredWindowAttributes(handle, 0, 255, LwaAlpha);
+            Bare(window);
+            ApplyFrame(handle, topmost: true);
+        }
         else if (OperatingSystem.IsMacOS())
+        {
             IgnoreMouse(handle, true);
+        }
     }
 
-    static void SetExStyle(nint hwnd, int extra)
+    /// <summary>숨겼다가 다시 띄운 창을 포커스 없이 최상단 Z-order로 끌어올린다.</summary>
+    public static void RaiseTopmost(Window window)
+    {
+        var handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        if (handle == 0 || !OperatingSystem.IsWindows()) return;
+        SetWindowPos(handle, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+    }
+
+    /// <summary>서로 다른 DPI 모니터 간 이동 시에도 정확한 물리 픽셀 영역과 최상단 Z-order를 맞춘다.</summary>
+    public static void PlaceTopmost(Window window, Avalonia.PixelRect bounds)
+    {
+        var handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        if (handle == 0 || !OperatingSystem.IsWindows()) return;
+        SetWindowPos(handle, HwndTopmost, bounds.X, bounds.Y, bounds.Width, bounds.Height, SwpNoActivate | SwpFrameChanged);
+    }
+
+    static void SetExStyle(nint hwnd, nint extra)
     {
         var current = GetWindowLongPtr(hwnd, ExStyle);
         SetWindowLongPtr(hwnd, ExStyle, current | extra);
+    }
+
+    static void ApplyFrame(nint hwnd, bool topmost)
+    {
+        var flags = SwpNoMove | SwpNoSize | SwpNoActivate | SwpFrameChanged;
+        if (topmost)
+            SetWindowPos(hwnd, HwndTopmost, 0, 0, 0, 0, flags);
+        else
+            SetWindowPos(hwnd, 0, 0, 0, 0, 0, flags | 0x0004);
     }
 
     static void IgnoreMouse(nint handle, bool ignore)
@@ -86,6 +134,12 @@ static class WindowChrome
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
     static extern nint SetWindowLongPtr(nint hwnd, int index, nint value);
+
+    [DllImport("user32.dll")]
+    static extern bool SetLayeredWindowAttributes(nint hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(nint hwnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_getClass")]
     static extern nint GetClass(string name);
