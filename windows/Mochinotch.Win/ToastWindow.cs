@@ -115,6 +115,7 @@ sealed class ToastWindow : Window
     {
         Topmost = false;
         Topmost = true;
+        WindowChrome.RaiseTopmost(this);
     }
 
     /// <summary>앱 타이머가 부른다. 보이는 동안에는 화면 주사에 맞춰 스스로 돈다.</summary>
