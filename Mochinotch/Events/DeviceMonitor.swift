@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import IOBluetooth
 
 /// 노치에 그릴 기기 모양. 이름과 블루투스 기기 분류로 고른다.
@@ -15,6 +16,7 @@ enum DeviceKind: String, Equatable {
     case trackpad
     case gameController
     case phone
+    case tablet
     case watch
     case generic
 
@@ -34,6 +36,7 @@ enum DeviceKind: String, Equatable {
         case .trackpad: candidates = ["rectangle.and.hand.point.up.left.fill", "hand.point.up.left.fill"]
         case .gameController: candidates = ["gamecontroller.fill"]
         case .phone: candidates = ["iphone"]
+        case .tablet: candidates = ["ipad"]
         case .watch: candidates = ["applewatch"]
         case .generic: candidates = ["dot.radiowaves.left.and.right"]
         }
@@ -41,8 +44,8 @@ enum DeviceKind: String, Equatable {
             ?? "dot.radiowaves.left.and.right"
     }
 
-    /// iPhone은 핫스팟, Handoff, 연속성 기능 때문에 수시로 붙었다 떨어진다. 알릴 만한 연결이 아니다.
-    var announces: Bool { self != .phone }
+    /// iPhone·iPad는 핫스팟, Handoff, 연속성 기능 때문에 수시로 붙었다 떨어진다. 알릴 만한 연결이 아니다.
+    var announces: Bool { self != .phone && self != .tablet }
 
     /// 귀에 꽂는 오디오. 좌우 배터리를 따로 보여 준다.
     var isAudio: Bool {
@@ -66,6 +69,7 @@ enum DeviceKind: String, Equatable {
         if lower.contains("controller") || lower.contains("dualsense") || lower.contains("dualshock") { return .gameController }
         if lower.contains("watch") { return .watch }
         if lower.contains("iphone") { return .phone }
+        if lower.contains("ipad") { return .tablet }
         switch major {
         case 0x04:
             // 오디오. 5는 스피커, 그 밖에는 머리에 쓰는 것으로 본다.
@@ -122,12 +126,15 @@ private struct DeviceBox: @unchecked Sendable {
 }
 
 /// 블루투스 기기 연결과 끊김을 알린다. 켤 때 이미 붙어 있던 기기와, 잠자기에서 깨어나며 다시 붙는 기기는 조용히 넘긴다.
+/// 페어링되지 않았거나 이름·주소가 없는 익명 연결은 통과시키지 않는다.
 @MainActor
 final class DeviceMonitor: NSObject {
     var onEvent: ((DeviceEvent) -> Void)?
 
     private var connectNote: IOBluetoothUserNotification?
     private var disconnectNotes: [String: IOBluetoothUserNotification] = [:]
+    /// 연결 때 통과한 기기 정보. 끊기는 순간 macOS가 이름을 비워 넘겨도 원래 이름으로 알린다.
+    private var knownDevices: [String: DeviceInfo] = [:]
     private var quietUntil = Date.distantPast
     private var lastEvent: [String: (connected: Bool, at: Date)] = [:]
     private var wakeObserver: NSObjectProtocol?
@@ -160,6 +167,7 @@ final class DeviceMonitor: NSObject {
         connectNote = nil
         disconnectNotes.values.forEach { $0.unregister() }
         disconnectNotes = [:]
+        knownDevices = [:]
         batteryTasks.values.forEach { $0.cancel() }
         batteryTasks = [:]
         if let wakeObserver {
@@ -189,24 +197,71 @@ final class DeviceMonitor: NSObject {
     }
 
     private func connected(_ device: IOBluetoothDevice) {
-        let info = Self.info(device)
+        let rawName = device.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawAddress = device.addressString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let major = UInt32(device.deviceClassMajor)
+        let minor = UInt32(device.deviceClassMinor)
+        let paired = device.isPaired()
+
+        // 페어링되지 않았거나 이름·주소가 없는 익명 연결(BLE, 연속성 등)은 통과시키지 않는다.
+        guard paired, !rawName.isEmpty, !rawAddress.isEmpty else {
+            let reason = !paired ? "unpaired" : "anonymous"
+            Self.logEvent("connect", name: rawName, address: rawAddress, major: major, minor: minor, paired: paired, kind: nil, decision: "skip:\(reason)")
+            return
+        }
+
+        let info = Self.info(device, name: rawName, address: rawAddress, major: major, minor: minor)
+        guard info.kind.announces else {
+            Self.logEvent("connect", name: info.name, address: info.address, major: major, minor: minor, paired: paired, kind: info.kind, decision: "skip:kind")
+            return
+        }
+
+        knownDevices[info.address] = info
         if disconnectNotes[info.address] == nil {
             disconnectNotes[info.address] = device.register(
                 forDisconnectNotification: self,
                 selector: #selector(deviceDisconnected(_:device:))
             )
         }
-        guard info.kind.announces, shouldAnnounce(info.address, connected: true) else { return }
+        guard shouldAnnounce(info.address, connected: true) else {
+            Self.logEvent("connect", name: info.name, address: info.address, major: major, minor: minor, paired: paired, kind: info.kind, decision: "skip:quiet")
+            return
+        }
+        Self.logEvent("connect", name: info.name, address: info.address, major: major, minor: minor, paired: paired, kind: info.kind, decision: "show")
         onEvent?(.connected(info))
         watchBattery(device, address: info.address, known: info.battery)
     }
 
     private func disconnected(_ device: IOBluetoothDevice) {
-        let info = Self.info(device)
-        disconnectNotes.removeValue(forKey: info.address)?.unregister()
-        batteryTasks.removeValue(forKey: info.address)?.cancel()
-        guard info.kind.announces, shouldAnnounce(info.address, connected: false) else { return }
-        onEvent?(.disconnected(DeviceInfo(address: info.address, name: info.name, kind: info.kind, battery: nil)))
+        let rawName = device.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawAddress = device.addressString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let major = UInt32(device.deviceClassMajor)
+        let minor = UInt32(device.deviceClassMinor)
+        let paired = device.isPaired()
+
+        guard !rawAddress.isEmpty else {
+            Self.logEvent("disconnect", name: rawName, address: rawAddress, major: major, minor: minor, paired: paired, kind: nil, decision: "skip:anonymous")
+            return
+        }
+        disconnectNotes.removeValue(forKey: rawAddress)?.unregister()
+        batteryTasks.removeValue(forKey: rawAddress)?.cancel()
+        let cached = knownDevices.removeValue(forKey: rawAddress)
+        let resolvedName = rawName.isEmpty ? (cached?.name ?? "") : rawName
+        guard !resolvedName.isEmpty, paired || cached != nil else {
+            Self.logEvent("disconnect", name: resolvedName, address: rawAddress, major: major, minor: minor, paired: paired, kind: cached?.kind, decision: "skip:anonymous")
+            return
+        }
+        let kind = cached?.kind ?? DeviceKind.classify(name: resolvedName, major: major, minor: minor)
+        guard kind.announces else {
+            Self.logEvent("disconnect", name: resolvedName, address: rawAddress, major: major, minor: minor, paired: paired, kind: kind, decision: "skip:kind")
+            return
+        }
+        guard shouldAnnounce(rawAddress, connected: false) else {
+            Self.logEvent("disconnect", name: resolvedName, address: rawAddress, major: major, minor: minor, paired: paired, kind: kind, decision: "skip:quiet")
+            return
+        }
+        Self.logEvent("disconnect", name: resolvedName, address: rawAddress, major: major, minor: minor, paired: paired, kind: kind, decision: "show")
+        onEvent?(.disconnected(DeviceInfo(address: rawAddress, name: resolvedName, kind: kind, battery: nil)))
     }
 
     /// 같은 기기가 몇 초 사이에 붙었다 떨어졌다 하면 한 번만 알린다.
@@ -239,15 +294,16 @@ final class DeviceMonitor: NSObject {
         }
     }
 
-    private static func info(_ device: IOBluetoothDevice) -> DeviceInfo {
-        let name = device.name ?? device.nameOrAddress ?? "Bluetooth"
-        let kind = DeviceKind.classify(
-            name: name,
-            major: UInt32(device.deviceClassMajor),
-            minor: UInt32(device.deviceClassMinor)
-        )
+    private static func info(
+        _ device: IOBluetoothDevice,
+        name: String,
+        address: String,
+        major: UInt32,
+        minor: UInt32
+    ) -> DeviceInfo {
+        let kind = DeviceKind.classify(name: name, major: major, minor: minor)
         return DeviceInfo(
-            address: device.addressString ?? name,
+            address: address,
             name: name,
             kind: kind,
             battery: battery(device)
@@ -269,5 +325,43 @@ final class DeviceMonitor: NSObject {
             single: level("batteryPercentSingle")
         )
         return battery.isEmpty ? nil : battery
+    }
+
+    private static func logEvent(
+        _ event: String,
+        name: String,
+        address: String,
+        major: UInt32,
+        minor: UInt32,
+        paired: Bool,
+        kind: DeviceKind?,
+        decision: String
+    ) {
+        let shownName = name.isEmpty ? "-" : name
+        let shownAddress = address.isEmpty ? "-" : address
+        let shownKind = kind?.rawValue ?? "-"
+        let majorHex = String(major, radix: 16)
+        let minorHex = String(minor, radix: 16)
+        log("\(event) name=\"\(shownName)\" addr=\(shownAddress) major=0x\(majorHex) minor=0x\(minorHex) paired=\(paired) kind=\(shownKind) -> \(decision)")
+    }
+
+    private static func log(_ message: String) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/Mochinotch/bluetooth.log")
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let fd = url.path.withCString { Darwin.open($0, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600) }
+        guard fd >= 0 else { return }
+        defer { Darwin.close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return }
+        _ = fchmod(fd, 0o600)
+        if info.st_size > 200_000 {
+            _ = ftruncate(fd, 0)
+        }
+        data.withUnsafeBytes { buffer in
+            _ = Darwin.write(fd, buffer.baseAddress, buffer.count)
+        }
     }
 }
