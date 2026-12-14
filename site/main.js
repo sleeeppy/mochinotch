@@ -735,16 +735,24 @@ function copyButtons() {
   });
 }
 
-/* ───────── 최신 릴리즈 ───────── */
+/* ───────── 최신 릴리즈 (OS별 최신 파일 탐색) ───────── */
 async function latestRelease() {
   try {
-    const res = await fetch('https://api.github.com/repos/sleeeppy/mochinotch/releases/latest', {
+    const res = await fetch('https://api.github.com/repos/sleeeppy/mochinotch/releases?per_page=30', {
       headers: { Accept: 'application/vnd.github+json' },
     });
     if (!res.ok) return;
-    const release = await res.json();
-    const dmg = release.assets?.find((a) => a.name.endsWith('.dmg'));
-    const exe = release.assets?.find((a) => /setup\.exe$/i.test(a.name));
+    const releases = await res.json();
+    if (!Array.isArray(releases)) return;
+    const stable = releases.filter((r) => !r.draft && !r.prerelease);
+    const dmg = stable
+      .filter((r) => !/^win(dows)?-/i.test(r.tag_name || ''))
+      .map((r) => r.assets?.find((a) => a.name.endsWith('.dmg')))
+      .find(Boolean);
+    const exe = stable
+      .filter((r) => !/^mac(os)?-/i.test(r.tag_name || ''))
+      .map((r) => r.assets?.find((a) => /setup\.exe$/i.test(a.name)))
+      .find(Boolean);
     document.querySelectorAll('[data-download="mac"]').forEach((a) => {
       if (dmg) a.href = dmg.browser_download_url;
     });
