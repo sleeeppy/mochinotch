@@ -46,6 +46,8 @@ sealed class ToastWindow : Window
     double lastFrame;
     double? hoverSince;
 
+    public Action? UpdateClicked { get; set; }
+
     public ToastWindow(IslandModel model, Func<double> clock)
     {
         this.model = model;
@@ -99,7 +101,18 @@ sealed class ToastWindow : Window
         PointerPressed += (_, eventArgs) =>
         {
             if (!eventArgs.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            if (shown != null && leaveAt == null) model.Activate(shown, clock());
+            if (shown != null && leaveAt == null)
+            {
+                if (shown.IsUpdate)
+                {
+                    model.DismissUpdate(clock());
+                    UpdateClicked?.Invoke();
+                }
+                else
+                {
+                    model.Activate(shown, clock());
+                }
+            }
             eventArgs.Handled = true;
         };
         Opened += (_, _) =>
@@ -158,17 +171,17 @@ sealed class ToastWindow : Window
             return false;
         }
         var ageNow = Math.Max(0, now - shownAt);
-        if (leaveAt == null && shown.AlreadyFocused && ageNow >= ArriveSettle)
+        if (!shown.IsUpdate && leaveAt == null && shown.AlreadyFocused && ageNow >= ArriveSettle)
         {
-            model.NoteForeground(shown.Tool, now);
+            model.NoteForeground(shown.Tool, shown.TargetProcess, now);
             top = model.Toasts(now).FirstOrDefault();
         }
-        else if (leaveAt == null && !shown.AlreadyFocused && IsPointerOver)
+        else if (!shown.IsUpdate && leaveAt == null && !shown.AlreadyFocused && IsPointerOver)
         {
             hoverSince ??= now;
             if (now - hoverSince >= HoverDismiss && ageNow >= 0.12)
             {
-                model.NoteForeground(shown.Tool, now);
+                model.NoteForeground(shown.Tool, shown.TargetProcess, now);
                 top = model.Toasts(now).FirstOrDefault();
             }
         }
@@ -195,13 +208,13 @@ sealed class ToastWindow : Window
         var scale = 1 - 0.64 * EdgeMotion.SmootherStep(0, 1, leave);
         shrink.ScaleX = scale;
         shrink.ScaleY = scale;
-        var stretch = leave > 0 || shown.Outcome != AgentOutcome.Completed ? 1 : model.StretchY;
+        var stretch = leave > 0 || shown.IsUpdate || shown.Outcome != AgentOutcome.Completed ? 1 : model.StretchY;
         plate.Unit = ui;
         plate.PlateWidth = width;
         plate.PlateHeight = height * stretch;
         var reveal = fromHeight > 0 ? 1 : EdgeMotion.SmoothStep(0, 0.07, age);
         plate.Opacity = reveal * (1 - EdgeMotion.SmoothStep(0.28, 1, leave));
-        var glowing = shown.Outcome == AgentOutcome.Completed && model.EdgeVisible;
+        var glowing = !shown.IsUpdate && shown.Outcome == AgentOutcome.Completed && model.EdgeVisible;
         plate.Glow = glowing ? model.GlowEnvelope : 0;
         plate.Travel = glowing ? model.GlowTravel : 0;
         plate.GlowTint = model.GlowColor;
@@ -262,8 +275,17 @@ sealed class ToastWindow : Window
         }));
     }
 
+    static readonly Rgb UpdateOrange = new(1, 0.52, 0.22);
+
     void Bind(AgentNote note)
     {
+        if (note.IsUpdate)
+        {
+            icon.IsMochinotch = true;
+            Letters(name, Copy.Get(Phrase.NewUpdate, model.Language), Paint.Brush(UpdateOrange), 13 * ui);
+            Letters(status, string.IsNullOrEmpty(note.UpdateVersion) ? Copy.Get(Phrase.Update, model.Language) : $"v{note.UpdateVersion}", Brushes.White, 13 * ui);
+            return;
+        }
         icon.Tool = note.Tool;
         Letters(name, AgentPalette.AppTitle(note.Tool), Brushes.White, 13 * ui);
         Letters(status, Copy.Short(note.Outcome, model.Language), Paint.Brush(AgentPalette.Outcome(note.Tool, note.Outcome)), 13 * ui);

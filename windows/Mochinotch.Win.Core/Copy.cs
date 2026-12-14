@@ -52,6 +52,10 @@ public enum Phrase
     Latest,
     CheckFailed,
     Receiving,
+    NewUpdate,
+    NotesBadge,
+    NotesPage,
+    NotesDone,
 }
 
 public static class Copy
@@ -218,6 +222,22 @@ public static class Copy
         [(Phrase.Receiving, Lang.Ja)] = "受信中 · {0}%",
         [(Phrase.Receiving, Lang.En)] = "Downloading · {0}%",
         [(Phrase.Receiving, Lang.Zh)] = "正在下载 · {0}%",
+        [(Phrase.NewUpdate, Lang.Ko)] = "새 업데이트",
+        [(Phrase.NewUpdate, Lang.Ja)] = "新しいアップデート",
+        [(Phrase.NewUpdate, Lang.En)] = "New update",
+        [(Phrase.NewUpdate, Lang.Zh)] = "新版本",
+        [(Phrase.NotesBadge, Lang.Ko)] = "업데이트 완료",
+        [(Phrase.NotesBadge, Lang.Ja)] = "アップデート完了",
+        [(Phrase.NotesBadge, Lang.En)] = "Updated",
+        [(Phrase.NotesBadge, Lang.Zh)] = "更新完成",
+        [(Phrase.NotesPage, Lang.Ko)] = "자세히 보기",
+        [(Phrase.NotesPage, Lang.Ja)] = "詳しく見る",
+        [(Phrase.NotesPage, Lang.En)] = "Full notes",
+        [(Phrase.NotesPage, Lang.Zh)] = "查看详情",
+        [(Phrase.NotesDone, Lang.Ko)] = "확인",
+        [(Phrase.NotesDone, Lang.Ja)] = "OK",
+        [(Phrase.NotesDone, Lang.En)] = "Got it",
+        [(Phrase.NotesDone, Lang.Zh)] = "知道了",
     };
 
     public static Lang Detect()

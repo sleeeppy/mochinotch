@@ -18,6 +18,8 @@ public static class Program
     {
         if (args.FirstOrDefault() == "--hook")
             return HookRelay.Run(args.Skip(1).ToArray());
+        if (args.FirstOrDefault() == "--notify")
+            return HookRelay.Notify(args.Skip(1).ToArray());
         if (args.FirstOrDefault() == "--install-hooks")
             return InstallHooks();
         if (args.FirstOrDefault() == "--relink")
@@ -116,6 +118,7 @@ public class App : Application
     EdgeOverlay? edge;
     ToastWindow? toast;
     SettingsWindow? settings;
+    ReleaseNotesWindow? releaseNotes;
     TrayIcon? tray;
     NoticeWatch? notices;
     AppUpdate? updates;
@@ -140,12 +143,28 @@ public class App : Application
             settings = new SettingsWindow(model);
             updates = new AppUpdate();
             settings.Updates = updates;
-            updates.Changed += () => settings.ShowUpdate();
+            toast.UpdateClicked = () => settings.OpenForUpdate();
+            updates.Changed += () =>
+            {
+                settings.ShowUpdate();
+                if (updates.Busy)
+                    model.DismissUpdate(clock.Elapsed.TotalSeconds);
+                else if (updates.Offer != null)
+                    model.AnnounceUpdate(updates.Offer.Version, clock.Elapsed.TotalSeconds);
+                OnTick();
+            };
             updates.Start();
             settings.Quit = () => desktop.Shutdown();
             settings.LanguageChanged = RefreshTray;
             var icon = LoadIcon();
             if (icon != null) settings.Icon = icon;
+            if (updates.TakeInstalledNotes() is { } notes)
+            {
+                releaseNotes = new ReleaseNotesWindow(notes, model.Language);
+                if (icon != null) releaseNotes.Icon = icon;
+                releaseNotes.Closed += (_, _) => releaseNotes = null;
+                Dispatcher.UIThread.Post(() => releaseNotes?.Show());
+            }
             edge.Raised = () => toast.KeepAbove();
             server = new EventServer(Launch.Port);
             server.OnEvent += incoming => Dispatcher.UIThread.Post(() =>

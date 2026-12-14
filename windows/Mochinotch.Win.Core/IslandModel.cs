@@ -10,6 +10,11 @@ public sealed class AgentNote
     public AgentOutcome Outcome { get; init; }
     public string Title { get; init; } = "";
     public string Detail { get; init; } = "";
+    /// <summary>CLI 훅이 실행된 터미널·IDE 프로세스 이름. 누르면 그 창을 앞으로 가져온다.</summary>
+    public string? TargetProcess { get; init; }
+    /// <summary>새 버전 업데이트 알림. 사용자가 눌러 확인할 때까지 상단에 남는다.</summary>
+    public bool IsUpdate { get; init; }
+    public string? UpdateVersion { get; init; }
     public DateTime Created { get; init; } = DateTime.Now;
     public double Arrived { get; init; }
     /// <summary>null이면 직접 확인할 때까지 오버레이에 둔다.</summary>
@@ -19,7 +24,7 @@ public sealed class AgentNote
     /// <summary>알림이 왔을 때 그 에이전트 창이 이미 앞에 있었다.</summary>
     public bool AlreadyFocused { get; init; }
     public bool HidesPeek { get; set; }
-    public bool StaysOnLeft => AgentPalette.PlaysEdge(Tool) && Outcome != AgentOutcome.Cancelled;
+    public bool StaysOnLeft => !IsUpdate && AgentPalette.PlaysEdge(Tool) && Outcome != AgentOutcome.Cancelled;
 
     public bool OnOverlay(double now) => !Checked && (Until == null || Until > now);
 }
@@ -78,8 +83,10 @@ public sealed class IslandModel
     double shakeStart = double.NegativeInfinity;
     double nextFocus;
     AgentTool? latchedForeground;
+    string? latchedProcess;
     bool foregroundLatched;
     AgentNote? featured;
+    string? dismissedUpdateVersion;
 
     public IslandModel(bool persist = true)
     {
@@ -120,10 +127,10 @@ public sealed class IslandModel
     public double ShakeX { get; private set; }
     public string? ServerFailure { get; set; }
 
-    /// <summary>확인 요청과 완료만 화면 위에 띄운다. 확인이 완료보다 앞이다.</summary>
+    /// <summary>확인 요청, 완료, 새 업데이트를 화면 위에 띄운다. 확인 > 완료 > 업데이트 순이다.</summary>
     public IReadOnlyList<AgentNote> Toasts(double now)
-        => notes.Where(note => note.OnOverlay(now) && note.Outcome is AgentOutcome.Completed or AgentOutcome.NeedsInput)
-            .OrderBy(note => note.Outcome == AgentOutcome.NeedsInput ? 0 : 1)
+        => notes.Where(note => note.OnOverlay(now) && (note.IsUpdate || note.Outcome is AgentOutcome.Completed or AgentOutcome.NeedsInput))
+            .OrderBy(note => note.IsUpdate ? 2 : note.Outcome == AgentOutcome.NeedsInput ? 0 : 1)
             .ThenByDescending(note => note.Arrived)
             .Take(2)
             .ToList();
@@ -169,6 +176,9 @@ public sealed class IslandModel
             AgentOutcome.Cancelled => 3.2,
             _ => 5.4,
         };
+        var targetProcess = ForegroundAgent.ParseTargetProcess(incoming.BundleID);
+        var currentProcess = ForegroundAgent.CurrentProcessName();
+        var currentTool = ForegroundAgent.ToolOfProcess(currentProcess);
         var note = new AgentNote
         {
             Dedupe = incoming.Id,
@@ -176,9 +186,12 @@ public sealed class IslandModel
             Outcome = outcome,
             Title = title,
             Detail = detail,
+            TargetProcess = targetProcess,
             Arrived = now,
             Until = seconds is { } stay ? now + stay : null,
-            AlreadyFocused = ForegroundAgent.Current() == tool,
+            AlreadyFocused = (!string.IsNullOrEmpty(targetProcess)
+                && string.Equals(targetProcess, currentProcess, StringComparison.OrdinalIgnoreCase))
+                || currentTool == tool,
         };
         notes.Insert(0, note);
         if (notes.Count > 30) notes.RemoveRange(30, notes.Count - 30);
@@ -260,19 +273,69 @@ public sealed class IslandModel
         Revision++;
     }
 
-    public void Activate(AgentNote note, double now)
+    /// <summary>새 버전이 나오면 사용자가 눌러 확인할 때까지 상단 오버레이에 띄워 둔다.</summary>
+    public void AnnounceUpdate(string version, double now)
     {
-        ForegroundAgent.Focus(note.Tool);
-        NoteForeground(note.Tool, now);
+        var clean = version.Trim().TrimStart('v', 'V');
+        if (string.IsNullOrEmpty(clean)) return;
+        if (string.Equals(dismissedUpdateVersion, clean, StringComparison.OrdinalIgnoreCase)) return;
+        if (notes.Any(note => note.IsUpdate && !note.Checked && string.Equals(note.UpdateVersion, clean, StringComparison.OrdinalIgnoreCase)))
+            return;
+        notes.RemoveAll(note => note.IsUpdate);
+        var note = new AgentNote
+        {
+            Dedupe = "update:" + clean,
+            Tool = AgentTool.Custom,
+            Outcome = AgentOutcome.Completed,
+            IsUpdate = true,
+            UpdateVersion = clean,
+            Title = Copy.Get(Phrase.NewUpdate, Language),
+            Detail = $"v{clean}",
+            Arrived = now,
+            Until = null,
+        };
+        notes.Add(note);
+        Revision++;
     }
 
-    public void NoteForeground(AgentTool? tool, double now)
+    /// <summary>사용자가 업데이트 알림을 눌러 설정을 열었거나 설치를 시작하면 상단 알림을 접는다.</summary>
+    public void DismissUpdate(double now)
     {
-        if (tool == null) return;
+        var changed = false;
+        foreach (var note in notes.Where(item => item.IsUpdate && !item.Checked))
+        {
+            note.Checked = true;
+            if (!string.IsNullOrEmpty(note.UpdateVersion))
+                dismissedUpdateVersion = note.UpdateVersion;
+            changed = true;
+        }
+        if (changed)
+        {
+            Retarget(now);
+            Revision++;
+        }
+    }
+
+    public void Activate(AgentNote note, double now)
+    {
+        if (note.IsUpdate)
+        {
+            DismissUpdate(now);
+            return;
+        }
+        ForegroundAgent.Focus(note);
+        NoteForeground(note.Tool, note.TargetProcess, now);
+    }
+
+    public void NoteForeground(AgentTool? tool, double now) => NoteForeground(tool, null, now);
+
+    public void NoteForeground(AgentTool? tool, string? processName, double now)
+    {
+        if (tool == null && string.IsNullOrEmpty(processName)) return;
         var changed = false;
         foreach (var note in notes)
         {
-            if (note.Tool != tool) continue;
+            if (!ForegroundAgent.Matches(note, tool, processName)) continue;
             if (note.Outcome is AgentOutcome.Completed or AgentOutcome.NeedsInput && !note.Checked)
             {
                 note.Checked = true;
@@ -282,7 +345,8 @@ public sealed class IslandModel
             note.HidesPeek = true;
             changed = true;
         }
-        if (featured?.Tool == tool && featured.Outcome != AgentOutcome.NeedsInput && !hovering && !ShowSettings)
+        if (featured != null && ForegroundAgent.Matches(featured, tool, processName)
+            && featured.Outcome != AgentOutcome.NeedsInput && !hovering && !ShowSettings)
         {
             SetPresentation(Presentation.Idle, now);
             changed = true;
@@ -343,16 +407,19 @@ public sealed class IslandModel
         if (OperatingSystem.IsWindows() && now >= nextFocus)
         {
             nextFocus = now + 0.4;
-            var current = ForegroundAgent.Current();
+            var currentProcess = ForegroundAgent.CurrentProcessName();
+            var current = ForegroundAgent.ToolOfProcess(currentProcess);
             if (!foregroundLatched)
             {
                 foregroundLatched = true;
                 latchedForeground = current;
+                latchedProcess = currentProcess;
             }
-            else if (current != latchedForeground)
+            else if (current != latchedForeground || !string.Equals(currentProcess, latchedProcess, StringComparison.OrdinalIgnoreCase))
             {
                 latchedForeground = current;
-                NoteForeground(current, now);
+                latchedProcess = currentProcess;
+                NoteForeground(current, currentProcess, now);
             }
         }
     }

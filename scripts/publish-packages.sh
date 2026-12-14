@@ -1,22 +1,61 @@
 #!/bin/sh
-# GitHub 릴리즈를 올린 뒤 돌린다. Homebrew tap과 winget에 같은 버전을 알린다.
+# GitHub 릴리즈를 올린 뒤 돌린다. Homebrew tap과 winget에 새 버전을 알린다.
 # 릴리즈에 올라간 파일의 SHA-256을 GitHub에서 읽으니, 로컬 빌드 파일은 없어도 된다.
 #
-#   ./scripts/publish-packages.sh 0.8.2            Homebrew tap에 올리고 winget PR을 보낸다
-#   ./scripts/publish-packages.sh 0.8.2 --dry-run  파일만 만들고 아무 데도 올리지 않는다
+#   ./scripts/publish-packages.sh mac 1.1.4           mac-v1.1.4 태그로 Homebrew tap만 올린다
+#   ./scripts/publish-packages.sh win 1.2.0           win-v1.2.0 태그로 winget PR만 보낸다
+#   ./scripts/publish-packages.sh 1.2.0               통합 v1.2.0 태그로 둘 다 올린다
+#   ./scripts/publish-packages.sh mac 1.1.4 --dry-run 파일만 만들고 아무 데도 올리지 않는다
 #
 # 필요한 것: gh(로그인), git, komac(brew install komac)
-# macOS:   brew tap sleeeppy/tap && brew trust --cask sleeeppy/tap/mochinotch && brew install --cask sleeeppy/tap/mochinotch
-#          (Homebrew 7부터 공식이 아닌 tap은 직접 tap하고 brew trust를 해야 한다)
-# Windows: winget install sleeeppy.Mochinotch   (첫 PR이 microsoft/winget-pkgs에 머지된 뒤)
 set -e
 
-version="${1:-}"
+target="both"
+raw="${1:-}"
+shift 1 2>/dev/null || true
+
+case "$raw" in
+  mac|macos)
+    target="mac"
+    version="${1:-}"
+    shift 1 2>/dev/null || true
+    tag="mac-v$version"
+    ;;
+  win|windows)
+    target="win"
+    version="${1:-}"
+    shift 1 2>/dev/null || true
+    tag="win-v$version"
+    ;;
+  mac-v*)
+    target="mac"
+    tag="$raw"
+    version="${raw#mac-v}"
+    ;;
+  win-v*)
+    target="win"
+    tag="$raw"
+    version="${raw#win-v}"
+    ;;
+  v*)
+    tag="$raw"
+    version="${raw#v}"
+    ;;
+  *)
+    version="$raw"
+    tag="v$version"
+    ;;
+esac
+
 dry=""
-[ "${2:-}" = "--dry-run" ] && dry=1
+[ "${1:-}" = "--dry-run" ] && dry=1
+
 case "$version" in
   [0-9]*.[0-9]*.[0-9]*) ;;
-  *) echo "usage: $0 <version> [--dry-run]" >&2; exit 1 ;;
+  *)
+    echo "usage: $0 [mac|win] <version> [--dry-run]" >&2
+    exit 1
+    ;;
 esac
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,40 +64,41 @@ tap="sleeeppy/homebrew-tap"
 package="sleeeppy.Mochinotch"
 dmg="Mochinotch-$version.dmg"
 setup="Mochinotch-win-x64-setup.exe"
-base="https://github.com/$repo/releases/download/v$version"
+base="https://github.com/$repo/releases/download/$tag"
 
 digest() {
-  gh api "repos/$repo/releases/tags/v$version" \
+  gh api "repos/$repo/releases/tags/$tag" \
     -q ".assets[] | select(.name == \"$1\") | .digest" | sed 's/^sha256://'
 }
-dmg_sha="$(digest "$dmg")"
-setup_sha="$(digest "$setup")"
-if [ -z "$dmg_sha" ] || [ -z "$setup_sha" ]; then
-  echo "v$version 릴리즈에서 $dmg 또는 $setup을 찾지 못했어요" >&2
-  exit 1
-fi
-released="$(gh api "repos/$repo/releases/tags/v$version" -q '.published_at[0:10]')"
 
-out="$root/build/packages/$version"
+released="$(gh api "repos/$repo/releases/tags/$tag" -q '.published_at[0:10]')"
+out="$root/build/packages/$tag"
 rm -rf "$out"
-mkdir -p "$out/homebrew" "$out/winget"
+mkdir -p "$out"
 
-# ---------- Homebrew ----------
-# 공증을 받지 않은 앱이라, README 안내와 같이 설치 뒤 격리 표시를 지운다.
-# 앱이 스스로 업데이트하므로 auto_updates를 켜 brew upgrade가 덮어쓰지 않게 한다.
-cat > "$out/homebrew/mochinotch.rb" <<EOF
+# ---------- Homebrew (macOS) ----------
+if [ "$target" = "mac" ] || [ "$target" = "both" ]; then
+  dmg_sha="$(digest "$dmg")"
+  if [ -z "$dmg_sha" ]; then
+    echo "$tag 릴리즈에서 $dmg를 찾지 못했어요" >&2
+    exit 1
+  fi
+  tag_prefix="${tag%"$version"}"
+  mkdir -p "$out/homebrew"
+  cat > "$out/homebrew/mochinotch.rb" <<EOF
 cask "mochinotch" do
   version "$version"
   sha256 "$dmg_sha"
 
-  url "https://github.com/$repo/releases/download/v#{version}/Mochinotch-#{version}.dmg"
+  url "https://github.com/$repo/releases/download/${tag_prefix}#{version}/Mochinotch-#{version}.dmg"
   name "Mochinotch"
   desc "Notch alerts for when AI coding agents need you or finish a task"
   homepage "https://github.com/$repo"
 
   livecheck do
     url :url
-    strategy :github_latest
+    strategy :github_releases
+    regex(/^(?:mac-)?v?(\d+(?:\.\d+)+)$/i)
   end
 
   auto_updates true
@@ -82,15 +122,22 @@ cask "mochinotch" do
   ]
 end
 EOF
+  echo "$out/homebrew/mochinotch.rb"
+fi
 
-# ---------- winget ----------
-# NSIS 스텁은 x86이지만 앱은 x64다. 설치 프로그램이 /S일 때 런타임을 묻지 않으니 의존성으로 받게 한다.
-manifests="$out/winget/manifests/s/sleeeppy/Mochinotch/$version"
-mkdir -p "$manifests"
-schema="1.10.0"
-setup_upper="$(printf '%s' "$setup_sha" | tr '[:lower:]' '[:upper:]')"
+# ---------- winget (Windows) ----------
+if [ "$target" = "win" ] || [ "$target" = "both" ]; then
+  setup_sha="$(digest "$setup")"
+  if [ -z "$setup_sha" ]; then
+    echo "$tag 릴리즈에서 $setup을 찾지 못했어요" >&2
+    exit 1
+  fi
+  manifests="$out/winget/manifests/s/sleeeppy/Mochinotch/$version"
+  mkdir -p "$manifests"
+  schema="1.10.0"
+  setup_upper="$(printf '%s' "$setup_sha" | tr '[:lower:]' '[:upper:]')"
 
-cat > "$manifests/$package.yaml" <<EOF
+  cat > "$manifests/$package.yaml" <<EOF
 # yaml-language-server: \$schema=https://aka.ms/winget-manifest.version.$schema.schema.json
 
 PackageIdentifier: $package
@@ -100,7 +147,7 @@ ManifestType: version
 ManifestVersion: $schema
 EOF
 
-cat > "$manifests/$package.installer.yaml" <<EOF
+  cat > "$manifests/$package.installer.yaml" <<EOF
 # yaml-language-server: \$schema=https://aka.ms/winget-manifest.installer.$schema.schema.json
 
 PackageIdentifier: $package
@@ -130,7 +177,7 @@ ManifestType: installer
 ManifestVersion: $schema
 EOF
 
-cat > "$manifests/$package.locale.en-US.yaml" <<EOF
+  cat > "$manifests/$package.locale.en-US.yaml" <<EOF
 # yaml-language-server: \$schema=https://aka.ms/winget-manifest.defaultLocale.$schema.schema.json
 
 PackageIdentifier: $package
@@ -153,12 +200,12 @@ Tags:
 - codex
 - cursor
 - notifications
-ReleaseNotesUrl: https://github.com/$repo/releases/tag/v$version
+ReleaseNotesUrl: https://github.com/$repo/releases/tag/$tag
 ManifestType: defaultLocale
 ManifestVersion: $schema
 EOF
 
-cat > "$manifests/$package.locale.ko-KR.yaml" <<EOF
+  cat > "$manifests/$package.locale.ko-KR.yaml" <<EOF
 # yaml-language-server: \$schema=https://aka.ms/winget-manifest.locale.$schema.schema.json
 
 PackageIdentifier: $package
@@ -168,47 +215,50 @@ ShortDescription: AI 코딩 에이전트가 확인을 기다리거나 작업을 
 ManifestType: locale
 ManifestVersion: $schema
 EOF
+  echo "$manifests"
+fi
 
-echo "$out/homebrew/mochinotch.rb"
-echo "$manifests"
 if [ -n "$dry" ]; then
   echo "--dry-run: 아무 데도 올리지 않았어요"
   exit 0
 fi
 
 # ---------- 올리기 ----------
-work="$(mktemp -d /tmp/mochinotch-tap.XXXXXX)"
-trap 'rm -rf "$work"' EXIT
-if ! gh repo view "$tap" >/dev/null 2>&1; then
-  gh repo create "$tap" --public --description "Homebrew tap for Mochinotch" >/dev/null
-fi
-gh repo clone "$tap" "$work/tap" -- --quiet 2>/dev/null || git init -q "$work/tap"
-mkdir -p "$work/tap/Casks"
-cp "$out/homebrew/mochinotch.rb" "$work/tap/Casks/mochinotch.rb"
-if [ ! -f "$work/tap/README.md" ]; then
-  cat > "$work/tap/README.md" <<'EOF'
+if [ "$target" = "mac" ] || [ "$target" = "both" ]; then
+  work="$(mktemp -d /tmp/mochinotch-tap.XXXXXX)"
+  trap 'rm -rf "$work"' EXIT
+  if ! gh repo view "$tap" >/dev/null 2>&1; then
+    gh repo create "$tap" --public --description "Homebrew tap for Mochinotch" >/dev/null
+  fi
+  gh repo clone "$tap" "$work/tap" -- --quiet 2>/dev/null || git init -q "$work/tap"
+  mkdir -p "$work/tap/Casks"
+  cp "$out/homebrew/mochinotch.rb" "$work/tap/Casks/mochinotch.rb"
+  if [ ! -f "$work/tap/README.md" ]; then
+    cat > "$work/tap/README.md" <<'EOF'
 # sleeeppy/tap
 
 ```sh
 brew tap sleeeppy/tap && brew trust --cask sleeeppy/tap/mochinotch && brew install --cask sleeeppy/tap/mochinotch
 ```
 EOF
-fi
-(
-  cd "$work/tap"
-  git add -A
-  if git diff --cached --quiet; then
-    echo "Homebrew tap은 이미 v${version}이에요"
-  else
-    git commit -q -m "mochinotch $version"
-    git branch -M main
-    git remote get-url origin >/dev/null 2>&1 || git remote add origin "https://github.com/$tap.git"
-    git push -q origin main
-    echo "Homebrew tap을 v${version}으로 올렸어요"
   fi
-)
+  (
+    cd "$work/tap"
+    git add -A
+    if git diff --cached --quiet; then
+      echo "Homebrew tap은 이미 $tag이에요"
+    else
+      git commit -q -m "mochinotch $tag"
+      git branch -M main
+      git remote get-url origin >/dev/null 2>&1 || git remote add origin "https://github.com/$tap.git"
+      git push -q origin main
+      echo "Homebrew tap을 $tag으로 올렸어요"
+    fi
+  )
+fi
 
-# komac은 내 계정의 winget-pkgs 포크로 PR을 보낸다. 처음이면 포크부터 만든다.
-me="$(gh api user -q .login)"
-gh repo view "$me/winget-pkgs" >/dev/null 2>&1 || gh repo fork microsoft/winget-pkgs --clone=false >/dev/null
-GITHUB_TOKEN="$(gh auth token)" komac submit --yes "$manifests"
+if [ "$target" = "win" ] || [ "$target" = "both" ]; then
+  me="$(gh api user -q .login)"
+  gh repo view "$me/winget-pkgs" >/dev/null 2>&1 || gh repo fork microsoft/winget-pkgs --clone=false >/dev/null
+  GITHUB_TOKEN="$(gh auth token)" komac submit --yes "$manifests"
+fi

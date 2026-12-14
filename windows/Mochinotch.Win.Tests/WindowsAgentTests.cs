@@ -899,3 +899,138 @@ public class EventServerTests
         return port;
     }
 }
+
+public class CliAndUpdateOverlayTests
+{
+    [Fact]
+    public void Terminal_bundle_detects_windows_terminal_and_vscode()
+    {
+        Assert.Equal("win:WindowsTerminal", HookRelay.TerminalBundle(new Dictionary<string, string> { ["WT_SESSION"] = "abc" }));
+        Assert.Equal("win:Code", HookRelay.TerminalBundle(new Dictionary<string, string> { ["TERM_PROGRAM"] = "vscode" }));
+        Assert.Equal("WindowsTerminal", ForegroundAgent.ParseTargetProcess("win:WindowsTerminal"));
+    }
+
+    [Fact]
+    public void Cli_agent_note_clears_when_its_terminal_is_focused()
+    {
+        var model = new IslandModel(persist: false);
+        model.Ingest(new IncomingEvent { Tool = "claude", Kind = "completed", BundleID = "win:WindowsTerminal", Detail = "repo" }, 0);
+        var toast = Assert.Single(model.Toasts(0));
+        Assert.Equal("WindowsTerminal", toast.TargetProcess);
+        model.NoteForeground(null, "WindowsTerminal", 2);
+        Assert.Empty(model.Toasts(2));
+    }
+
+    [Fact]
+    public void Update_toast_stays_until_dismissed_and_yields_to_agent_work()
+    {
+        var model = new IslandModel(persist: false);
+        model.AnnounceUpdate("1.2.0", 0);
+        var first = Assert.Single(model.Toasts(10));
+        Assert.True(first.IsUpdate);
+        Assert.Equal("1.2.0", first.UpdateVersion);
+
+        // 작업 완료가 오면 완료가 먼저 보이고, 확인한 뒤 다시 업데이트가 남는다.
+        model.Ingest(new IncomingEvent { Tool = "cursor", Kind = "completed" }, 12);
+        var toasts = model.Toasts(12);
+        Assert.Equal(2, toasts.Count);
+        Assert.False(toasts[0].IsUpdate);
+        Assert.True(toasts[1].IsUpdate);
+
+        // 클릭해 확인하면 같은 버전 업데이트는 다시 안 뜬다.
+        model.DismissUpdate(15);
+        model.AnnounceUpdate("1.2.0", 16);
+        Assert.DoesNotContain(model.Toasts(16), note => note.IsUpdate);
+    }
+
+    [Fact]
+    public void Release_notes_parse_and_round_trip_only_for_matching_version()
+    {
+        var blocks = ReleaseNoteBlock.Parse("""
+            요약 문단입니다.
+
+            ### 바뀐 점
+
+            - 첫 번째 항목
+              이어지는 줄
+            - 두 번째 항목
+
+            | 파일 | SHA-256 |
+            | --- | --- |
+            | a.exe | `abc` |
+            """);
+        Assert.Equal(4, blocks.Count);
+        Assert.Equal(new ReleaseNoteBlock(ReleaseNoteKind.Paragraph, "요약 문단입니다."), blocks[0]);
+        Assert.Equal(new ReleaseNoteBlock(ReleaseNoteKind.Heading, "바뀐 점"), blocks[1]);
+        Assert.Equal(new ReleaseNoteBlock(ReleaseNoteKind.Bullet, "첫 번째 항목 이어지는 줄"), blocks[2]);
+        Assert.Equal(new ReleaseNoteBlock(ReleaseNoteKind.Bullet, "두 번째 항목"), blocks[3]);
+
+        var previous = PendingReleaseNotes.PathName;
+        var temp = Path.Combine(Path.GetTempPath(), "mochinotch-notes-" + Guid.NewGuid().ToString("n"), "pending.json");
+        try
+        {
+            PendingReleaseNotes.PathName = temp;
+            var release = new WinRelease("1.2.0", "https://github.com/sleeeppy/mochinotch/releases/tag/v1.2.0", null, null, null, "### 새 기능\n- 테스트");
+            PendingReleaseNotes.Save(release, "1.1.3");
+            var loaded = PendingReleaseNotes.TakeFor("1.2.0");
+            Assert.NotNull(loaded);
+            Assert.Equal("1.1.3", loaded!.Previous);
+            Assert.Equal("1.2.0", loaded.Version);
+            Assert.Contains("테스트", loaded.Body);
+            Assert.Null(PendingReleaseNotes.TakeFor("1.2.0"));
+        }
+        finally
+        {
+            PendingReleaseNotes.PathName = previous;
+            try { Directory.Delete(Path.GetDirectoryName(temp)!, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Releases_list_picks_latest_windows_package_and_skips_mac_tags()
+    {
+        var json = """
+            [
+              {
+                "tag_name": "mac-v2.0.0",
+                "html_url": "https://github.com/sleeeppy/mochinotch/releases/tag/mac-v2.0.0",
+                "assets": [
+                  { "name": "Mochinotch-2.0.0.dmg", "url": "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/1" }
+                ]
+              },
+              {
+                "tag_name": "win-v1.3.0",
+                "prerelease": true,
+                "html_url": "https://github.com/sleeeppy/mochinotch/releases/tag/win-v1.3.0",
+                "assets": [
+                  { "name": "Mochinotch-win-x64-setup.exe", "url": "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/2" }
+                ]
+              },
+              {
+                "tag_name": "win-v1.2.0",
+                "html_url": "https://github.com/sleeeppy/mochinotch/releases/tag/win-v1.2.0",
+                "body": "### 새 기능\n- CLI 지원",
+                "assets": [
+                  { "name": "Mochinotch-win-x64-setup.exe", "url": "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/3" }
+                ]
+              },
+              {
+                "tag_name": "v1.1.3",
+                "html_url": "https://github.com/sleeeppy/mochinotch/releases/tag/v1.1.3",
+                "assets": [
+                  { "name": "Mochinotch-win-x64-setup.exe", "url": "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/4" }
+                ]
+              }
+            ]
+            """;
+
+        var chosen = WinUpdate.FromReleases(json, "1.1.3", arm: false, installed: true);
+        Assert.NotNull(chosen);
+        Assert.Equal("1.2.0", chosen!.Version);
+        Assert.Equal("https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/3", chosen.Download);
+        Assert.Contains("CLI 지원", chosen.Notes);
+
+        // 이미 1.2.0이면 mac-v2.0.0이 있어도 업데이트가 뜨지 않는다.
+        Assert.Null(WinUpdate.FromReleases(json, "1.2.0", arm: false, installed: true));
+    }
+}

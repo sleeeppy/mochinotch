@@ -20,7 +20,7 @@ enum UpdateLook
 /// </summary>
 sealed class AppUpdate : IDisposable
 {
-    const string Latest = "https://api.github.com/repos/sleeeppy/mochinotch/releases/latest";
+    const string Releases = "https://api.github.com/repos/sleeeppy/mochinotch/releases?per_page=30";
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(12) };
     readonly HttpClient download = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(4) };
     readonly string local;
@@ -48,6 +48,9 @@ sealed class AppUpdate : IDisposable
     public bool ProgressKnown { get; private set; }
     public UpdateLook? Status { get; private set; }
     public event Action? Changed;
+
+    /// <summary>방금 인앱 업데이트로 올라온 버전의 패치 노트를 한 번 꺼낸다.</summary>
+    public PendingReleaseNotes? TakeInstalledNotes() => PendingReleaseNotes.TakeFor(local);
 
     public void Start()
     {
@@ -113,6 +116,7 @@ sealed class AppUpdate : IDisposable
             if (WinUpdate.IsInstaller(name))
             {
                 // 설치본은 창 없이 같은 자리에 덮어쓰고 다시 켠다. portable에서 넘어가면 설치 창을 보여 준다.
+                PendingReleaseNotes.Save(offer, local);
                 var silent = WinUpdate.IsInstalled(Environment.ProcessPath) && name.EndsWith(".exe");
                 Process.Start(new ProcessStartInfo(file) { UseShellExecute = true, Arguments = silent ? "/S" : "" });
                 quit();
@@ -121,10 +125,10 @@ sealed class AppUpdate : IDisposable
             }
             if (name.EndsWith(".zip"))
             {
-                swapped = StageZip(file, quit);
+                swapped = StageZip(file, offer, local, quit);
                 return;
             }
-            swapped = StageFile(file, quit);
+            swapped = StageFile(file, offer, local, quit);
         }
         catch (Exception)
         {
@@ -188,13 +192,13 @@ sealed class AppUpdate : IDisposable
         });
     }
 
-    /// <summary>최신 릴리즈를 읽는다. 이미 최신이면 null. 네트워크가 없으면 reached가 false라 다음 확인 때 다시 본다.</summary>
+    /// <summary>릴리즈 목록에서 Windows 파일이 들어 있는 최신 릴리즈를 읽는다. 이미 최신이면 null. 네트워크가 없으면 reached가 false라 다음 확인 때 다시 본다.</summary>
     async Task<(WinRelease? Release, bool Reached)> Fetch()
     {
         try
         {
-            var json = await http.GetStringAsync(Latest);
-            return (WinUpdate.FromLatest(json, local, arm, WinUpdate.IsInstalled(Environment.ProcessPath)), true);
+            var json = await http.GetStringAsync(Releases);
+            return (WinUpdate.FromReleases(json, local, arm, WinUpdate.IsInstalled(Environment.ProcessPath)), true);
         }
         catch (Exception)
         {
@@ -293,7 +297,7 @@ sealed class AppUpdate : IDisposable
         return null;
     }
 
-    static bool StageZip(string zip, Action quit)
+    static bool StageZip(string zip, WinRelease offer, string local, Action quit)
     {
         var staged = Path.Combine(Path.GetTempPath(), "mochinotch-update", "staged");
         if (Directory.Exists(staged)) Directory.Delete(staged, true);
@@ -320,21 +324,22 @@ sealed class AppUpdate : IDisposable
             Open("https://github.com/sleeeppy/mochinotch/releases/latest");
             return false;
         }
-        return Replace(exe, quit);
+        return Replace(exe, offer, local, quit);
     }
 
-    static bool StageFile(string file, Action quit)
+    static bool StageFile(string file, WinRelease offer, string local, Action quit)
     {
         if (!file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
         {
+            PendingReleaseNotes.Save(offer, local);
             Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
             quit();
             return true;
         }
-        return Replace(file, quit);
+        return Replace(file, offer, local, quit);
     }
 
-    static bool Replace(string staged, Action quit)
+    static bool Replace(string staged, WinRelease offer, string local, Action quit)
     {
         var destination = WinUpdate.InstallTarget(Environment.ProcessPath, AppContext.BaseDirectory);
         if (!WinUpdate.CanReplace(destination))
@@ -342,6 +347,7 @@ sealed class AppUpdate : IDisposable
             Open("https://github.com/sleeeppy/mochinotch/releases/latest");
             return false;
         }
+        PendingReleaseNotes.Save(offer, local);
         var root = Path.Combine(Path.GetTempPath(), "mochinotch-update");
         Directory.CreateDirectory(root);
         var script = Path.Combine(root, "apply.ps1");

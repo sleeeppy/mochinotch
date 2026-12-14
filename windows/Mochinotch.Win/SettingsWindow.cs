@@ -41,6 +41,8 @@ sealed class SettingsWindow : Window
     readonly Border updateFill;
     readonly Border updateChip;
     bool updateHovered;
+    bool updateHighlight;
+    int highlightGeneration;
     double updateWidth;
     static readonly Rgb UpdateOrange = new(1, 0.52, 0.22);
     Lang? paintedLanguage;
@@ -227,6 +229,29 @@ sealed class SettingsWindow : Window
         }, DispatcherPriority.Loaded);
     }
 
+    /// <summary>상단 업데이트 알림을 눌렀을 때. 트레이 설정을 열고 업데이트 버튼에 시선이 가도록 강조한다.</summary>
+    public void OpenForUpdate()
+    {
+        Open();
+        var generation = ++highlightGeneration;
+        _ = PulseUpdateChip(generation);
+    }
+
+    async Task PulseUpdateChip(int generation)
+    {
+        for (var step = 0; step < 3; step++)
+        {
+            if (generation != highlightGeneration) return;
+            updateHighlight = true;
+            ShowUpdate();
+            await Task.Delay(380);
+            if (generation != highlightGeneration) return;
+            updateHighlight = false;
+            ShowUpdate();
+            await Task.Delay(240);
+        }
+    }
+
     public void Sync()
     {
         if (!IsVisible && drawn >= 0) return;
@@ -269,8 +294,10 @@ sealed class SettingsWindow : Window
         {
             updateIcon.IsVisible = false;
             updateLabel.Foreground = Paint.Brush(UpdateOrange);
-            updateChip.Background = Paint.Brush(UpdateOrange, busy ? 0.16 : updateHovered ? 0.28 : 0.16);
-            updateChip.BorderThickness = new Thickness(0);
+            var bgAlpha = busy ? 0.16 : updateHighlight ? 0.34 : updateHovered ? 0.28 : 0.16;
+            updateChip.Background = Paint.Brush(UpdateOrange, bgAlpha);
+            updateChip.BorderBrush = Paint.Brush(UpdateOrange, updateHighlight ? 0.85 : 0);
+            updateChip.BorderThickness = new Thickness(updateHighlight ? 1 : 0);
             updateFill.Background = Paint.Brush(UpdateOrange, 0.3);
         }
         else
