@@ -35,7 +35,10 @@ static class Motion
 sealed class AppIcon : Control
 {
     static readonly Dictionary<AgentTool, Bitmap?> Cache = [];
+    static Bitmap? appBitmap;
+    static bool appBitmapLoaded;
     AgentTool tool = AgentTool.Custom;
+    bool isMochinotch;
     Bitmap? bitmap;
 
     public AgentTool Tool
@@ -44,7 +47,19 @@ sealed class AppIcon : Control
         set
         {
             tool = value;
+            isMochinotch = false;
             bitmap = Load(value);
+            InvalidateVisual();
+        }
+    }
+
+    public bool IsMochinotch
+    {
+        get => isMochinotch;
+        set
+        {
+            isMochinotch = value;
+            bitmap = value ? LoadApp() : Load(tool);
             InvalidateVisual();
         }
     }
@@ -59,7 +74,7 @@ sealed class AppIcon : Control
             if (bitmap != null)
             {
                 var size = bitmap.Size;
-                var inset = size.Width * 0.098;
+                var inset = isMochinotch ? 0 : size.Width * 0.098;
                 context.DrawImage(bitmap, new Rect(inset, inset, size.Width - inset * 2, size.Height - inset * 2), rect);
                 return;
             }
@@ -81,5 +96,15 @@ sealed class AppIcon : Control
         var image = Bundled.Image($"ToolIcons/{AgentPalette.Wire(tool)}.png");
         Cache[tool] = image;
         return image;
+    }
+
+    static Bitmap? LoadApp()
+    {
+        if (!appBitmapLoaded)
+        {
+            appBitmapLoaded = true;
+            appBitmap = Bundled.Image("MochinotchIcon.png");
+        }
+        return appBitmap;
     }
 }

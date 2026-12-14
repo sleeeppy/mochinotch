@@ -51,6 +51,20 @@ public static class HookRelay
         return 0;
     }
 
+    /// <summary>터미널이나 스크립트에서 <c>Mochinotch --notify</c>로 직접 알림을 보낸다.</summary>
+    public static int Notify(string[] args)
+    {
+        var options = Options.Parse(args);
+        if (options.Detail.Length == 0 && options.Positional.Count > 0)
+            options.Detail = string.Join(" ", options.Positional);
+        var env = Environment.GetEnvironmentVariables()
+            .Cast<System.Collections.DictionaryEntry>()
+            .ToDictionary(entry => (string)entry.Key, entry => entry.Value?.ToString() ?? "", StringComparer.Ordinal);
+        var result = Relay(options, "", env);
+        if (result.Event != null) Post(result.Event);
+        return 0;
+    }
+
     public static RelayResult Relay(Options options, string stdin, IReadOnlyDictionary<string, string> env)
     {
         var argPayload = options.Positional.LastOrDefault() ?? "";
@@ -58,23 +72,8 @@ public static class HookRelay
             RunChain(options.Chain, argPayload);
 
         var bundle = options.Bundle;
-        if (bundle.Length == 0 && env.TryGetValue("TERM_PROGRAM", out var program))
-        {
-            bundle = program switch
-            {
-                "Apple_Terminal" => "com.apple.Terminal",
-                "iTerm.app" => "com.googlecode.iterm2",
-                "ghostty" => "com.mitchellh.ghostty",
-                "WarpTerminal" => "dev.warp.Warp-Stable",
-                _ => "",
-            };
-        }
-        if (bundle.Length == 0
-            && env.TryGetValue("__CFBundleIdentifier", out var hosting)
-            && hosting.Length > 0)
-        {
-            bundle = hosting;
-        }
+        if (bundle.Length == 0)
+            bundle = TerminalBundle(env);
 
         var stdinEvent = Object(stdin);
         var argEvent = Object(argPayload);
@@ -222,6 +221,46 @@ public static class HookRelay
         var acknowledge = source == "cursor" && kind is not ("needsInput" or "resolved");
         // "continue"만 아니면 그대로 멈춘다.
         return new RelayResult(acknowledge, outgoing, source == "antigravity" ? "{\"decision\":\"\"}\n" : null);
+    }
+
+    /// <summary>환경 변수와 부모 프로세스에서 CLI가 실행된 터미널 창을 식별한다.</summary>
+    public static string TerminalBundle(IReadOnlyDictionary<string, string> env)
+    {
+        if (env.TryGetValue("WT_SESSION", out var wt) && wt.Length > 0)
+            return ForegroundAgent.WinProcessPrefix + "WindowsTerminal";
+        if (env.TryGetValue("ConEmuPID", out var conEmu) && conEmu.Length > 0)
+            return ForegroundAgent.WinProcessPrefix + "ConEmu64";
+        if (env.TryGetValue("TERM_PROGRAM", out var program) && program.Length > 0)
+        {
+            var win = program.ToLowerInvariant() switch
+            {
+                "vscode" => ForegroundAgent.WinProcessPrefix + "Code",
+                "wezterm" => ForegroundAgent.WinProcessPrefix + "wezterm-gui",
+                "alacritty" => ForegroundAgent.WinProcessPrefix + "alacritty",
+                "tabby" => ForegroundAgent.WinProcessPrefix + "Tabby",
+                "hyper" => ForegroundAgent.WinProcessPrefix + "Hyper",
+                "mintty" => ForegroundAgent.WinProcessPrefix + "mintty",
+                "ghostty" when OperatingSystem.IsWindows() => ForegroundAgent.WinProcessPrefix + "ghostty",
+                _ => "",
+            };
+            if (win.Length > 0) return win;
+            var mac = program switch
+            {
+                "Apple_Terminal" => "com.apple.Terminal",
+                "iTerm.app" => "com.googlecode.iterm2",
+                "ghostty" => "com.mitchellh.ghostty",
+                "WarpTerminal" => "dev.warp.Warp-Stable",
+                _ => "",
+            };
+            if (mac.Length > 0) return mac;
+        }
+        if (env.TryGetValue("KITTY_WINDOW_ID", out var kitty) && kitty.Length > 0)
+            return ForegroundAgent.WinProcessPrefix + "kitty";
+        if (env.TryGetValue("__CFBundleIdentifier", out var hosting) && hosting.Length > 0)
+            return hosting;
+        if (OperatingSystem.IsWindows() && ForegroundAgent.DetectParentTerminal() is { } parent)
+            return ForegroundAgent.WinProcessPrefix + parent;
+        return "";
     }
 
     public static void Post(OutgoingEvent outgoing)

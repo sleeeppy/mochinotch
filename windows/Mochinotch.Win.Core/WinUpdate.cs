@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Mochinotch.Win;
 
-public sealed record WinRelease(string Version, string Page, string? Download, string? FileName, string? Sha256);
+public sealed record WinRelease(string Version, string Page, string? Download, string? FileName, string? Sha256, string Notes = "");
 
 /// <summary>
 /// GitHub 최신 릴리즈에서 윈도우 설치 파일만 고른다.
@@ -27,27 +27,92 @@ public static class WinUpdate
         return name.EndsWith(".msi") || name.Contains("setup") || name.Contains("install");
     }
 
+    public static bool IsMacOnlyTag(string tag)
+    {
+        var lower = tag.Trim().ToLowerInvariant();
+        return lower.StartsWith("mac-", StringComparison.Ordinal) || lower.StartsWith("macos-", StringComparison.Ordinal);
+    }
+
+    public static string StripTagPrefix(string tag)
+    {
+        var value = tag.Trim();
+        var lower = value.ToLowerInvariant();
+        foreach (var prefix in new[] { "macos-", "mac-", "windows-", "win-" })
+        {
+            if (lower.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                value = value[prefix.Length..];
+                break;
+            }
+        }
+        return value.TrimStart('v', 'V');
+    }
+
     public static WinRelease? FromLatest(string json, string localVersion, bool arm = false, bool installed = false)
     {
         try
         {
             using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-            var tag = root.TryGetProperty("tag_name", out var tagValue) ? tagValue.GetString() ?? "" : "";
-            if (!Newer(tag, localVersion)) return null;
-            if (!root.TryGetProperty("assets", out var assets)) return null;
-            var chosen = Choose(assets, arm, installed);
-            if (chosen == null) return null;
-            var page = PageOf(root) ?? "https://github.com/sleeeppy/mochinotch/releases/latest";
-            var version = tag.Trim().TrimStart('v', 'V');
-            var dash = version.IndexOfAny(['-', '+']);
-            if (dash > 0) version = version[..dash];
-            return new WinRelease(version, page, chosen.Value.Url, chosen.Value.Name, chosen.Value.Sha256);
+            return FromReleaseElement(document.RootElement, localVersion, arm, installed);
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 릴리즈 목록에서 Windows 패키지가 포함된 최신 정식 릴리즈만 고른다.
+    /// <c>mac-v*</c> 태그나 Windows 파일이 없는 macOS 전용 릴리즈는 건너뛴다.
+    /// </summary>
+    public static WinRelease? FromReleases(string json, string localVersion, bool arm = false, bool installed = false)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+                return FromReleaseElement(document.RootElement, localVersion, arm, installed);
+
+            WinRelease? best = null;
+            SemVersion bestVersion = default;
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                if (item.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
+                if (item.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True) continue;
+                var candidate = FromReleaseElement(item, localVersion, arm, installed);
+                if (candidate == null) continue;
+                var tag = item.TryGetProperty("tag_name", out var tagVal) ? tagVal.GetString() ?? "" : candidate.Version;
+                if (!TryParseVersion(tag, out var parsed)) continue;
+                if (best == null || CompareVersions(parsed, bestVersion) > 0)
+                {
+                    best = candidate;
+                    bestVersion = parsed;
+                }
+            }
+            return best;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    static WinRelease? FromReleaseElement(JsonElement root, string localVersion, bool arm, bool installed)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        var tag = root.TryGetProperty("tag_name", out var tagValue) ? tagValue.GetString() ?? "" : "";
+        if (IsMacOnlyTag(tag)) return null;
+        if (!Newer(tag, localVersion)) return null;
+        if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+        var chosen = Choose(assets, arm, installed);
+        if (chosen == null) return null;
+        var page = PageOf(root) ?? "https://github.com/sleeeppy/mochinotch/releases/latest";
+        var notes = root.TryGetProperty("body", out var bodyValue) ? bodyValue.GetString() ?? "" : "";
+        var version = StripTagPrefix(tag);
+        var dash = version.IndexOfAny(['-', '+']);
+        if (dash > 0) version = version[..dash];
+        return new WinRelease(version, page, chosen.Value.Url, chosen.Value.Name, chosen.Value.Sha256, notes);
     }
 
     public static bool Newer(string tag, string local)
@@ -58,7 +123,7 @@ public static class WinUpdate
     static bool TryParseVersion(string text, out SemVersion version)
     {
         version = default;
-        var clean = text.Trim().TrimStart('v', 'V');
+        var clean = StripTagPrefix(text);
         if (clean.Length == 0) return false;
         var plus = clean.IndexOf('+');
         if (plus >= 0) clean = clean[..plus];
