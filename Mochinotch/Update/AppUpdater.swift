@@ -35,6 +35,27 @@ enum AppUpdater {
         return Release(version: tag, page: safePage, notes: notes, dmg: chosen?.url, sha256: chosen?.sha256)
     }
 
+    /// 릴리즈 목록에서 `.dmg`가 포함된 최신 정식 macOS 릴리즈만 고른다.
+    /// `win-v*` 태그나 `.dmg`가 없는 Windows 전용 릴리즈는 건너뛴다.
+    static func latestMacRelease(from list: [[String: Any]]) -> Release? {
+        var best: (parsed: ReleaseVersion, release: Release)?
+        for json in list {
+            if json["draft"] as? Bool == true { continue }
+            if json["prerelease"] as? Bool == true { continue }
+            guard let tag = json["tag_name"] as? String,
+                  !ReleaseVersion.isWindowsOnlyTag(tag),
+                  let parsed = ReleaseVersion.parse(tag) else { continue }
+            let page = githubPage(json["html_url"] as? String)
+                ?? URL(string: "https://github.com/sleeeppy/mochinotch/releases/latest")!
+            let candidate = release(from: json, tag: tag, page: page)
+            guard candidate.dmg != nil else { continue }
+            if best == nil || parsed > best!.parsed {
+                best = (parsed, candidate)
+            }
+        }
+        return best?.release
+    }
+
     /// 릴리즈 페이지는 GitHub HTTPS만 연다.
     static func githubPage(_ string: String?) -> URL? {
         guard let string, let url = URL(string: string),
@@ -210,7 +231,9 @@ enum AppUpdater {
         guard let bundle = Bundle(url: app),
               bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-              version == expected.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+              let actualVersion = ReleaseVersion.parse(version),
+              let expectedVersion = ReleaseVersion.parse(expected),
+              actualVersion.numbers == expectedVersion.numbers
         else { throw Failure.version }
 
         var running: SecCode?

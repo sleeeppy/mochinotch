@@ -11,6 +11,7 @@ enum SecuritySelfTest {
             ("출시 전 태그가 이전 버전보다 새 것이다", testPrereleaseNewer),
             ("같은 숫자의 출시 전 태그는 정식보다 낮다", testPrereleaseOlderThanRelease),
             ("순수 버전 비교는 그대로다", testPlainVersions),
+            ("OS별 릴리즈 목록에서 DMG가 있는 최신 macOS 릴리즈만 고른다", testLatestMacReleaseSelection),
             ("http DMG와 대문자 SHA256를 가른다", testDownloadChoice),
             ("504가 나는 공개 주소 대신 자산 API를 고른다", testPrefersAssetAPI),
             ("격리 해제는 바깥 심볼릭 링크를 따라가지 않는다", testQuarantineSkipsSymlink),
@@ -80,6 +81,52 @@ enum SecuritySelfTest {
 
     private static func testPlainVersions() throws {
         try expect(ReleaseVersion.parse("v0.6.10-rc1")?.numbers == [0, 6, 10], "숫자 조각")
+        try expect(ReleaseVersion.parse("mac-v1.1.4")?.coreString == "1.1.4", "mac-v 파싱")
+        try expect(ReleaseVersion.isNewer("mac-v1.1.4", than: "1.1.3"), "mac-v 비교")
+        try expect(!ReleaseVersion.isNewer("mac-v1.1.4", than: "1.1.4"), "mac-v 동일")
+        try expect(ReleaseVersion.isWindowsOnlyTag("win-v1.2.0"), "win-v 판별")
+        try expect(!ReleaseVersion.isWindowsOnlyTag("mac-v1.1.4"), "mac-v 판별")
+    }
+
+    private static func testLatestMacReleaseSelection() throws {
+        let releases: [[String: Any]] = [
+            [
+                "tag_name": "win-v2.0.0",
+                "html_url": "https://github.com/sleeeppy/mochinotch/releases/tag/win-v2.0.0",
+                "assets": [[
+                    "name": "Mochinotch-win-x64-setup.exe",
+                    "url": "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/10"
+                ]]
+            ],
+            [
+                "tag_name": "mac-v1.1.5",
+                "prerelease": true,
+                "html_url": "https://github.com/sleeeppy/mochinotch/releases/tag/mac-v1.1.5",
+                "assets": [[
+                    "name": "Mochinotch-1.1.5.dmg",
+                    "url": "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/11"
+                ]]
+            ],
+            [
+                "tag_name": "mac-v1.1.4",
+                "html_url": "https://github.com/sleeeppy/mochinotch/releases/tag/mac-v1.1.4",
+                "assets": [[
+                    "name": "Mochinotch-1.1.4.dmg",
+                    "url": "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/12"
+                ]]
+            ],
+            [
+                "tag_name": "v1.1.3",
+                "html_url": "https://github.com/sleeeppy/mochinotch/releases/tag/v1.1.3",
+                "assets": [[
+                    "name": "Mochinotch-1.1.3.dmg",
+                    "url": "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/13"
+                ]]
+            ]
+        ]
+        let chosen = AppUpdater.latestMacRelease(from: releases)
+        try expect(chosen?.version == "mac-v1.1.4", "선택된 태그 \(chosen?.version ?? "nil")")
+        try expect(chosen?.dmg?.absoluteString == "https://api.github.com/repos/sleeeppy/mochinotch/releases/assets/12", "DMG 주소")
     }
 
     private static func testDownloadChoice() throws {

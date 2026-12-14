@@ -939,19 +939,18 @@ struct ReleaseNotes: Equatable {
     }
 
     private static func githubUpdateAvailable(local: String) async -> UpdateCheck {
-        guard let url = URL(string: "https://api.github.com/repos/sleeeppy/mochinotch/releases/latest") else { return .failed }
+        guard let url = URL(string: "https://api.github.com/repos/sleeeppy/mochinotch/releases?per_page=30") else { return .failed }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         request.setValue("Mochinotch", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tag = json["tag_name"] as? String
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
         else { return .failed }
-        let page = AppUpdater.githubPage(json["html_url"] as? String)
-            ?? URL(string: "https://github.com/sleeeppy/mochinotch/releases/latest")!
-        guard isNewerRelease(tag, than: local) else { return .current }
-        return .newer(AppUpdater.release(from: json, tag: tag, page: page))
+        guard let release = AppUpdater.latestMacRelease(from: list),
+              isNewerRelease(release.version, than: local)
+        else { return .current }
+        return .newer(release)
     }
 
     /// 새 버전은 바로 알리고, 받지 않으면 하루 뒤에 다시 알린다. 한 버전에 세 번까지.
