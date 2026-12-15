@@ -373,7 +373,7 @@ xcodegen generate
 open Mochinotch.xcodeproj
 ```
 
-Xcode에서 서명을 **Sign to Run Locally**로 두고 Run 합니다. 터미널에서는 `./scripts/run-dev.sh` 하나로 빌드하고, 떠 있던 앱을 끈 뒤 새로 띄웁니다. 개발 빌드는 다시 빌드할 때마다 서명이 바뀌어서 권한을 다시 켜야 할 수 있어요.
+Xcode에서 서명을 **Sign to Run Locally**로 두고 Run 합니다. 터미널에서는 `./scripts/run-dev.sh` 하나로 빌드하고, 떠 있던 앱을 끈 뒤 새로 띄웁니다. 개발 빌드는 다시 빌드할 때마다 서명이 바뀌어서 권한을 다시 켜야 할 수 있습니다.
 
 | 경로 | 역할 |
 |---|---|
