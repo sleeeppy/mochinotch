@@ -35,9 +35,10 @@ final class ScreenshotWatcher {
     var availableSlots: (() -> Int)?
     var onCapture: ((CapturedScreenshot) -> Bool)?
     /// 날아간 카드의 원본을 앱 임시 폴더로 옮겼다. `nil`이면 원본을 받지 못했다.
-    var onOriginal: ((_ placeholder: URL, _ original: URL?) -> Void)?
+    /// 카드를 찾아 반영했으면 `true`, 이미 없어진 카드면 `false`를 돌려줘 원본이 유실되지 않게 한다.
+    var onOriginal: ((_ placeholder: URL, _ original: URL?) -> Bool)?
     /// 날아갈 카드 없이 원본만 들어왔다. 노치에 바로 넣는다.
-    var onDirect: ((URL) -> Void)?
+    var onDirect: ((URL) -> Bool)?
     /// 썸네일을 알아보거나 저장 폴더를 읽는 데 필요한 권한이 바뀌었다.
     var onAccessChange: ((ScreenshotAccessNeed?) -> Void)?
 
@@ -49,7 +50,7 @@ final class ScreenshotWatcher {
     private var pollTask: Task<Void, Never>?
     private var deliveryTask: Task<Void, Never>?
     private var folderTask: Task<Void, Never>?
-    /// 1초 뒤 날아갈 카드.
+    /// 곧 날아갈 카드.
     private var pending: [PendingCapture] = []
     /// 원본을 기다리는 카드. 썸네일이 뜬 순서이고, macOS도 같은 순서로 저장한다.
     private var waiting: [WaitingCard] = []
@@ -65,8 +66,8 @@ final class ScreenshotWatcher {
     private(set) var accessNeed: ScreenshotAccessNeed?
     private(set) var isRunning = false
 
-    /// 우측 하단에 썸네일이 등장한 뒤 모션을 시작하기까지의 대기 시간.
-    private static let launchDelay: Duration = .seconds(1.0)
+    /// 썸네일 감지 지연(~0.12s)을 감안해 macOS 1초 만료 시점과 맞춰 공백 없이 출발한다.
+    private static let launchDelay: Duration = .milliseconds(880)
     /// 원본을 기다리는 시간. 썸네일을 눌러 마크업 창이 떠 있는 동안은 닫힐 때까지 기다린다.
     private static let originalTimeout: TimeInterval = 30
     private static let markupTimeout: TimeInterval = 30 * 60
@@ -75,6 +76,28 @@ final class ScreenshotWatcher {
     /// 앱이 임시로 스크린샷을 보관하는 폴더.
     nonisolated static var tempFolder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("mochinotch-shelf", isDirectory: true)
+    }
+
+    /// 이 URL이 앱 임시 폴더 안에 보관 중인 스크린샷 파일인지 확인한다.
+    nonisolated static func isTempFile(_ url: URL) -> Bool {
+        let dir = tempFolder.standardizedFileURL.path
+        let target = url.standardizedFileURL.path
+        return target.hasPrefix(dir + "/")
+    }
+
+    /// 맡기기에서 빠진 임시 스크린샷 파일을 정리한다. 사용자가 직접 맡긴 원본 파일은 건드리지 않는다.
+    nonisolated static func removeTempFile(_ url: URL) {
+        guard isTempFile(url) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// 앱 종료 시 임시 폴더에 남은 스크린샷 임시 파일을 모두 지운다.
+    nonisolated static func clearTempFolder() {
+        let manager = FileManager.default
+        guard let items = try? manager.contentsOfDirectory(at: tempFolder, includingPropertiesForKeys: nil) else { return }
+        for item in items {
+            try? manager.removeItem(at: item)
+        }
     }
 
     func start() {
@@ -107,13 +130,14 @@ final class ScreenshotWatcher {
                 self?.endPolling()
             }
         }
-        // 앱이 꺼지면 macOS 썸네일은 원래 시간대로 돌아가야 한다.
+        // 앱이 꺼지면 macOS 썸네일은 원래 시간대로 돌아가고, 임시 폴더도 비운다.
         quitObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
         ) { _ in
             ThumbnailTiming.restore()
+            Self.clearTempFolder()
         }
 
         if Self.isCaptureUIRunning() {
@@ -159,7 +183,7 @@ final class ScreenshotWatcher {
         waiting.removeAll()
         leftFiles.removeAll()
         sessionStart = .distantFuture
-        flown.forEach { onOriginal?($0, nil) }
+        flown.forEach { _ = onOriginal?($0, nil) }
         setNeed(nil)
     }
 
@@ -179,6 +203,36 @@ final class ScreenshotWatcher {
 
     private static func isCaptureUIRunning() -> Bool {
         !NSRunningApplication.runningApplications(withBundleIdentifier: uiBundleID).isEmpty
+    }
+
+    /// ⌘⇧5 저장 대상이 클립보드·메일·미리보기 등이면 파일이 생기지 않으므로 썸네일 비행을 띄우지 않는다.
+    private nonisolated static func savesToFile() -> Bool {
+        let domain = "com.apple.screencapture" as CFString
+        let raw = (CFPreferencesCopyAppValue("target-screenshot" as CFString, domain) as? String)
+            ?? (CFPreferencesCopyAppValue("target" as CFString, domain) as? String)
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !raw.isEmpty else {
+            return true
+        }
+        return raw == "file"
+    }
+
+    /// 사용자가 썸네일을 눌러 마크업 편집 창을 열었는지 확인한다.
+    private static func hasMarkupWindow() -> Bool {
+        let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: uiBundleID).map(\.processIdentifier))
+        guard !pids.isEmpty,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        for info in list {
+            guard let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  pids.contains(pid),
+                  let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue,
+                  layer == 0,
+                  let raw = info[kCGWindowBounds as String] as? [String: Any],
+                  let bounds = CGRect(dictionaryRepresentation: raw as CFDictionary),
+                  bounds.width > 300, bounds.height > 200 else { continue }
+            return true
+        }
+        return false
     }
 
     private func beginPolling() {
@@ -210,6 +264,7 @@ final class ScreenshotWatcher {
 
     /// `screencaptureui`의 전체 화면 오버레이 창 우측 하단에 썸네일이 등장했는지 확인한다.
     private func probeOnce() async {
+        guard Self.savesToFile() else { return }
         guard CGPreflightScreenCaptureAccess() else {
             setNeed(.screenRecording)
             return
@@ -241,7 +296,7 @@ final class ScreenshotWatcher {
         }
     }
 
-    /// 새 썸네일이면 1초 뒤 날아갈 카드를 잡는다. 자리가 없으면 카드를 만들지 않는다.
+    /// 새 썸네일이면 곧 날아갈 카드를 잡는다. 자리가 없으면 카드를 만들지 않는다.
     private func recordThumbnail(_ probe: ROICapture, windowID: CGWindowID, screenFrame: CGRect, windowWidth: CGFloat, scale: CGFloat) {
         // 닫히며 오른쪽으로 밀려 나가는 썸네일은 화면 끝에 붙는다. 새 썸네일이 아니다.
         guard probe.localRect.maxX < windowWidth - 4 else { return }
@@ -249,11 +304,11 @@ final class ScreenshotWatcher {
         if let previous = observed[windowID] {
             let sameRow = abs(previous.rect.minY - probe.localRect.minY) < 1 && abs(previous.rect.height - probe.localRect.height) < 1
             // 밀려 나가기 시작한 첫 모습은 아직 화면 끝에 닿지 않는다. 자리 잡았던 위치보다 오른쪽이면 같은 썸네일이다.
-            // 자리 잡았던 위치를 그대로 두어야 뒤이은 모습도 같은 썸네일로 본다.
             if sameRow, probe.localRect.minX > previous.rect.minX + 1 { return }
             let sameSpot = sameRow && abs(previous.rect.minX - probe.localRect.minX) < 1
-            // 나타나며 흐려지던 첫 모습이 자리를 잡은 것이다.
-            if sameSpot, now.timeIntervalSince(previous.seenAt) < 0.35 || Self.isSimilar(previous.fingerprint, probe.fingerprint) {
+            let similar = Self.isSimilar(previous.fingerprint, probe.fingerprint)
+            // 나타나며 흐려지던 첫 모습이 자리를 잡은 것이다. 다른 화면을 바로 연달아 찍으면 지문이 달라 새 썸네일로 본다.
+            if sameSpot, similar || now.timeIntervalSince(previous.seenAt) < 0.18 {
                 observed[windowID] = SeenThumbnail(rect: probe.localRect, fingerprint: probe.fingerprint, seenAt: previous.seenAt)
                 return
             }
@@ -281,6 +336,14 @@ final class ScreenshotWatcher {
             do { try await clock.sleep(until: capture.readyAt) } catch { return }
             guard !Task.isCancelled else { return }
             pending.removeFirst()
+
+            let original = earlyOriginals.removeValue(forKey: capture.placeholder)
+            // 사용자가 1초 안에 썸네일을 눌러 마크업 편집 창을 열었으면 유령 카드를 날리지 않고 편집 완료 시 맡긴다.
+            if original == nil, Self.hasMarkupWindow() {
+                waiting.removeAll { $0.placeholder == capture.placeholder }
+                continue
+            }
+
             let croppedImage = capture.thumbnail.image
             let preview = NSImage(
                 cgImage: croppedImage,
@@ -289,7 +352,6 @@ final class ScreenshotWatcher {
                     height: CGFloat(croppedImage.height) / capture.scale
                 )
             )
-            let original = earlyOriginals.removeValue(forKey: capture.placeholder)
             let accepted = (availableSlots?() ?? 0) > 0 && (onCapture?(CapturedScreenshot(
                 url: original ?? capture.placeholder,
                 screenFrame: capture.screenFrame,
@@ -335,7 +397,7 @@ final class ScreenshotWatcher {
             if pending.contains(where: { $0.placeholder == first.placeholder }) {
                 pending.removeAll { $0.placeholder == first.placeholder }
             } else {
-                onOriginal?(first.placeholder, nil)
+                _ = onOriginal?(first.placeholder, nil)
             }
         }
         let folder = Self.saveFolder()
@@ -356,19 +418,37 @@ final class ScreenshotWatcher {
                 let moved = await Task.detached(priority: .userInitiated) {
                     Self.moveOriginal(file, into: Self.tempFolder)
                 }.value
-                if moved == nil { leftFiles.insert(file.path) }
+                if moved == nil {
+                    leftFiles.insert(file.path)
+                }
                 if pending.contains(where: { $0.placeholder == card.placeholder }) {
-                    if let moved { earlyOriginals[card.placeholder] = moved }
-                    else { pending.removeAll { $0.placeholder == card.placeholder } }
+                    if let moved {
+                        earlyOriginals[card.placeholder] = moved
+                    } else {
+                        pending.removeAll { $0.placeholder == card.placeholder }
+                    }
                 } else {
-                    onOriginal?(card.placeholder, moved)
+                    let attached = onOriginal?(card.placeholder, moved) ?? false
+                    // 이동 도중 카드가 거절·삭제됐으면 원본을 저장 폴더로 즉시 되돌려 유실을 막는다.
+                    if !attached, let moved {
+                        if let restored = Self.moveOriginal(moved, into: folder) {
+                            leftFiles.insert(restored.path)
+                        }
+                    }
                 }
             } else if (availableSlots?() ?? 0) - pending.count > 0 {
-                // 썸네일을 놓쳤지만 자리가 있다. 날지 않고 바로 넣는다.
+                // 썸네일을 놓쳤거나 마크업 뒤 저장됐다. 빈자리가 있으면 날지 않고 바로 넣는다.
                 let moved = await Task.detached(priority: .userInitiated) {
                     Self.moveOriginal(file, into: Self.tempFolder)
                 }.value
-                if let moved { onDirect?(moved) } else { leftFiles.insert(file.path) }
+                if let moved {
+                    let accepted = onDirect?(moved) ?? false
+                    if !accepted, let restored = Self.moveOriginal(moved, into: folder) {
+                        leftFiles.insert(restored.path)
+                    }
+                } else {
+                    leftFiles.insert(file.path)
+                }
             } else {
                 leftFiles.insert(file.path)
             }
@@ -378,7 +458,7 @@ final class ScreenshotWatcher {
         if pollTask == nil, let ended = captureUIEndedAt, Date().timeIntervalSince(ended) >= 3 {
             let flown = waiting.filter { card in !pending.contains { $0.placeholder == card.placeholder } }
             waiting.removeAll { card in flown.contains { $0.placeholder == card.placeholder } }
-            flown.forEach { onOriginal?($0.placeholder, nil) }
+            flown.forEach { _ = onOriginal?($0.placeholder, nil) }
         }
     }
 
@@ -549,10 +629,13 @@ final class ScreenshotWatcher {
         } ?? NSScreen.main ?? screens.first
     }
 
-    /// macOS 스크린샷 저장 폴더. 설정이 없거나 폴더가 아니면 데스크탑이다.
+    /// macOS 스크린샷 저장 폴더. `location-screenshot`을 우선 읽고, 없으면 `location`, 기본은 데스크탑이다.
     nonisolated static func saveFolder() -> URL {
         let manager = FileManager.default
-        if let raw = CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString) as? String {
+        let domain = "com.apple.screencapture" as CFString
+        for key in ["location-screenshot", "location"] {
+            guard let raw = CFPreferencesCopyAppValue(key as CFString, domain) as? String,
+                  !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             let path = (raw as NSString).expandingTildeInPath
             var isDirectory: ObjCBool = false
             if manager.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
@@ -562,7 +645,7 @@ final class ScreenshotWatcher {
         return manager.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
     }
 
-    /// `since` 뒤에 생긴, 다 써진 스크린샷 파일을 생긴 순서대로 준다. 폴더를 못 읽으면 `nil`이다.
+    /// `since` 뒤에 생긴, 다 써진 스크린샷 이미지 파일을 생긴 순서대로 준다. 폴더를 못 읽으면 `nil`이다.
     /// 아직 쓰는 중인 파일을 만나면 거기서 멈춘다. 순서가 어긋나면 짝이 틀린다.
     nonisolated static func newCaptures(in folder: URL, since: Date, excluding matched: Set<String>) -> [(url: URL, created: Date)]? {
         let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .isRegularFileKey, .contentTypeKey]
@@ -578,13 +661,14 @@ final class ScreenshotWatcher {
             guard !matched.contains(url.path),
                   let values = try? url.resourceValues(forKeys: Set(keys)),
                   values.isRegularFile == true,
+                  values.contentType?.conforms(to: .image) == true,
                   let created = values.creationDate, created >= since,
                   isScreenCapture(url) else { return nil }
             return (url, created, values)
         }.sorted { $0.created < $1.created }
         var ready: [(url: URL, created: Date)] = []
         for candidate in candidates {
-            guard isComplete(candidate.url, values: candidate.values) else { break }
+            guard isCompleteImage(candidate.url) else { break }
             ready.append((candidate.url, candidate.created))
         }
         return ready
@@ -597,18 +681,13 @@ final class ScreenshotWatcher {
         }
     }
 
-    private nonisolated static func isComplete(_ url: URL, values: URLResourceValues) -> Bool {
-        if values.contentType?.conforms(to: .image) == true {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  CGImageSourceGetCount(source) > 0 else { return false }
-            return CGImageSourceCreateImageAtIndex(source, 0, nil) != nil
-        }
-        // 화면 기록처럼 그림이 아닌 파일은 잠깐 손이 안 닿았는지만 본다.
-        let modified = values.contentModificationDate ?? .distantPast
-        return Date().timeIntervalSince(modified) > 0.8
+    private nonisolated static func isCompleteImage(_ url: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              CGImageSourceGetCount(source) > 0 else { return false }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil) != nil
     }
 
-    /// 원본을 이름 그대로 앱 임시 폴더로 옮긴다. 저장 폴더에는 남지 않는다.
+    /// 원본을 이름 그대로 대상 폴더로 옮긴다. 다른 볼륨(외장 드라이브·iCloud 등)이면 복사 뒤 원본을 지운다.
     nonisolated static func moveOriginal(_ file: URL, into destination: URL) -> URL? {
         let manager = FileManager.default
         do {
@@ -619,7 +698,7 @@ final class ScreenshotWatcher {
         let base = file.deletingPathExtension().lastPathComponent
         let ext = file.pathExtension
         var suffix = 0
-        while true {
+        while suffix < 1000 {
             let name = suffix == 0 ? base : "\(base)-\(suffix)"
             let target = ext.isEmpty
                 ? destination.appendingPathComponent(name)
@@ -630,12 +709,27 @@ final class ScreenshotWatcher {
             } catch CocoaError.fileWriteFileExists {
                 suffix += 1
             } catch {
-                return nil
+                // 다른 볼륨 간 moveItem 실패 시 복사 후 원본 삭제로 폴백한다.
+                do {
+                    try manager.copyItem(at: file, to: target)
+                    do {
+                        try manager.removeItem(at: file)
+                        return target
+                    } catch {
+                        try? manager.removeItem(at: target)
+                        return nil
+                    }
+                } catch CocoaError.fileWriteFileExists {
+                    suffix += 1
+                } catch {
+                    return nil
+                }
             }
         }
+        return nil
     }
 
-    /// 지난 실행에서 남은 오래된 임시 스크린샷(24시간 이상)을 정리한다.
+    /// 지난 실행에서 남은 임시 스크린샷 파일을 정리한다.
     private func cleanupStaleTempFiles() {
         let dir = Self.tempFolder
         Task.detached(priority: .utility) {
@@ -645,7 +739,7 @@ final class ScreenshotWatcher {
                 includingPropertiesForKeys: [.creationDateKey],
                 options: [.skipsHiddenFiles]
             ) else { return }
-            let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
+            let cutoff = Date().addingTimeInterval(-5 * 60)
             for item in items {
                 let created = (try? item.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
                 if created < cutoff {

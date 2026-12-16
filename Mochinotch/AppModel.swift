@@ -381,11 +381,11 @@ final class AppModel {
         }
         screenshots.onCapture = { [weak self] shot in self?.handleScreenshot(shot) ?? false }
         screenshots.onOriginal = { [weak self] placeholder, original in
-            self?.attachScreenshotOriginal(placeholder, original: original)
+            self?.attachScreenshotOriginal(placeholder, original: original) ?? false
         }
         screenshots.onDirect = { [weak self] url in
-            guard let self, self.keepsScreenshots, !self.isQuitting else { return }
-            self.landScreenshot(url, preview: nil)
+            guard let self, self.keepsScreenshots, !self.isQuitting, !self.shelfFull else { return false }
+            return self.landScreenshot(url, preview: nil)
         }
         screenshots.onAccessChange = { [weak self] need in
             self?.screenshotAccessNeed = need
@@ -865,6 +865,10 @@ struct ReleaseNotes: Equatable {
 
     func openGuide() {
         NSWorkspace.shared.open(language.guideURL)
+        hoverTask?.cancel()
+        leaveTask?.cancel()
+        isHovering = false
+        setPresentation(.idle)
     }
 
     /// 최신 릴리즈 태그만 본다. 켜질 때, 한 시간마다, 깨어날 때. 설정을 열 때는 10분이 지났으면 다시 본다.
@@ -1990,41 +1994,56 @@ struct ReleaseNotes: Equatable {
         }
     }
 
-    private func landScreenshot(_ placeholder: URL, preview: NSImage?, greets: Bool = true) {
+    @discardableResult
+    private func landScreenshot(_ placeholder: URL, preview: NSImage?, greets: Bool = true) -> Bool {
         flyingScreenshots.remove(placeholder)
         var url = placeholder
         if let original = arrivedOriginals.removeValue(forKey: placeholder) {
             // 날아오는 사이 원본을 받지 못했다. 빈 카드는 남기지 않는다.
-            guard let original else { return }
+            guard let original else { return false }
             url = original
         }
-        guard !shelf.contains(where: { $0.url == url }) else { return }
-        guard keepsScreenshots, !isQuitting else { return }
+        guard !shelf.contains(where: { $0.url == url }),
+              keepsScreenshots, !isQuitting, !shelfFull else {
+            if url != placeholder { ScreenshotWatcher.removeTempFile(url) }
+            return false
+        }
         let item = ShelfItem(url: url, thumbnail: preview)
         withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
             shelf.append(item)
         }
         if greets { shelfGreetToken += 1 }
-        loadThumbnail(for: item)
+        if !item.isPending { loadThumbnail(for: item) }
         panel?.updateMouse()
+        return true
     }
 
     /// 원본이 옮겨지면 카드가 그 파일을 들게 한다. 못 받았으면 카드를 뺀다.
-    private func attachScreenshotOriginal(_ placeholder: URL, original: URL?) {
+    /// 해당 카드를 찾아 처리했으면 `true`, 이미 없어진 카드면 `false`를 돌려준다.
+    private func attachScreenshotOriginal(_ placeholder: URL, original: URL?) -> Bool {
         if flyingScreenshots.contains(placeholder) {
             arrivedOriginals[placeholder] = original
-            return
+            return true
         }
-        guard let index = shelf.firstIndex(where: { $0.url == placeholder }) else { return }
+        guard let index = shelf.firstIndex(where: { $0.url == placeholder }) else { return false }
         guard let original else {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.7)) {
                 _ = shelf.remove(at: index)
+                if shelf.isEmpty {
+                    shelfCloseTask?.cancel()
+                    shelfCloseTask = nil
+                    shelfOpen = false
+                    shelfApproach = 0
+                    shelfFocus = nil
+                }
             }
-            return
+            panel?.updateMouse()
+            return true
         }
         shelf[index].url = original
         ShelfPreview.shared.replace(placeholder, with: original)
         loadThumbnail(for: shelf[index])
+        return true
     }
 
     private func handlePower(_ event: PowerEvent) {
@@ -2269,16 +2288,23 @@ struct ReleaseNotes: Equatable {
     /// 맡긴 파일을 노치 밖으로 끌어낸다. 다른 앱이 받으면 노치에서 뺀다. ⌘를 누르고 끌면 전부 꺼낸다.
     func dragFromShelf(_ ids: [ShelfItem.ID]) {
         let ids = NSEvent.modifierFlags.contains(.command) ? shelf.map(\.id) : ids
-        let items = shelf.filter { ids.contains($0.id) }
+        let items = shelf.filter { ids.contains($0.id) && !$0.isPending && FileManager.default.fileExists(atPath: $0.url.path) }
         guard !items.isEmpty else { return }
-        panel?.dragOut(items.map(\.url), images: items.map(\.thumbnail)) { [weak self] delivered in
+        let urls = items.map(\.url)
+        let draggedIDs = Set(items.map(\.id))
+        panel?.dragOut(urls, images: items.map(\.thumbnail)) { [weak self] delivered in
             guard let self, delivered else { return }
-            ShelfPreview.shared.drop(items.map(\.url))
+            ShelfPreview.shared.drop(urls)
             withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) {
-                self.shelf.removeAll { ids.contains($0.id) }
+                self.shelf.removeAll { draggedIDs.contains($0.id) }
                 if self.shelf.isEmpty { self.shelfOpen = false }
             }
             self.panel?.updateMouse()
+            // 받는 앱이 드롭 직후 파일을 비동기로 읽을 수 있으니 잠시 뒤 임시 스크린샷만 정리한다.
+            Task.detached(priority: .utility) {
+                try? await Task.sleep(for: .seconds(60))
+                urls.forEach(ScreenshotWatcher.removeTempFile)
+            }
         }
     }
 
@@ -2286,7 +2312,8 @@ struct ReleaseNotes: Equatable {
         shelfCloseTask?.cancel()
         shelfCloseTask = nil
         dismissingShelfIDs.removeAll()
-        ShelfPreview.shared.drop(shelf.map(\.url))
+        let removedURLs = shelf.map(\.url)
+        ShelfPreview.shared.drop(removedURLs)
         withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) {
             shelf.removeAll()
             shelfOpen = false
@@ -2294,6 +2321,7 @@ struct ReleaseNotes: Equatable {
             shelfFocus = nil
         }
         panel?.updateMouse()
+        removedURLs.forEach(ScreenshotWatcher.removeTempFile)
     }
 
     /// 한 장만 노치 위로 쏙 빨아들여 뺀다. 파일 자체는 그대로 둔다.
@@ -2334,6 +2362,7 @@ struct ReleaseNotes: Equatable {
     }
 
     private func finishRemoveFromShelf(_ id: ShelfItem.ID) {
+        let removedURL = shelf.first(where: { $0.id == id })?.url
         withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
             dismissingShelfIDs.remove(id)
             shelf.removeAll { $0.id == id }
@@ -2346,12 +2375,13 @@ struct ReleaseNotes: Equatable {
             }
         }
         panel?.updateMouse()
+        if let removedURL { ScreenshotWatcher.removeTempFile(removedURL) }
     }
 
     /// 누르면 훑어보기. 맡긴 파일을 모두 넘겨 보며 화살표로 옮길 수 있다.
     func previewShelf(_ id: ShelfItem.ID) {
         // 보이는 순서는 맨 앞 사진이 마지막이다. 훑어보기는 앞 사진부터 보여 준다.
-        let ordered = Array(shelf.reversed())
+        let ordered = shelf.reversed().filter { !$0.isPending && FileManager.default.fileExists(atPath: $0.url.path) }
         guard let index = ordered.firstIndex(where: { $0.id == id }) else { return }
         ShelfPreview.shared.show(ordered.map(\.url), selecting: index)
     }
@@ -2360,7 +2390,7 @@ struct ReleaseNotes: Equatable {
     func airDropFromShelf(_ id: ShelfItem.ID, all: Bool) {
         let items = all ? Array(shelf.reversed()) : shelf.filter { $0.id == id }
         let files = items
-            .filter { !dismissingShelfIDs.contains($0.id) }
+            .filter { !dismissingShelfIDs.contains($0.id) && !$0.isPending }
             .map(\.url)
             .filter { FileManager.default.fileExists(atPath: $0.path) }
         guard !files.isEmpty, sendViaAirDrop(files, delay: .zero) else {
@@ -2370,12 +2400,16 @@ struct ReleaseNotes: Equatable {
     }
 
     func openShelfFile(_ id: ShelfItem.ID) {
-        guard let item = shelf.first(where: { $0.id == id }) else { return }
+        guard let item = shelf.first(where: { $0.id == id }),
+              !item.isPending,
+              FileManager.default.fileExists(atPath: item.url.path) else { return }
         NSWorkspace.shared.open(item.url)
     }
 
     func revealShelfFile(_ id: ShelfItem.ID) {
-        guard let item = shelf.first(where: { $0.id == id }) else { return }
+        guard let item = shelf.first(where: { $0.id == id }),
+              !item.isPending,
+              FileManager.default.fileExists(atPath: item.url.path) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([item.url])
     }
 
