@@ -29,6 +29,9 @@ struct ShelfItem: Identifiable, Equatable {
     let id = UUID()
     var url: URL
     var thumbnail: NSImage?
+
+    /// 아직 원본 스크린샷 파일이 도착하기 전 자리표시자 상태.
+    var isPending: Bool { url.pathExtension == "pending" }
 }
 
 enum AgentTool: String, Equatable {

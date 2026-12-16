@@ -246,13 +246,13 @@ EOF
     cd "$work/tap"
     git add -A
     if git diff --cached --quiet; then
-      echo "Homebrew tap은 이미 $tag이에요"
+      echo "Homebrew tap은 이미 ${tag}이에요"
     else
       git commit -q -m "mochinotch $tag"
       git branch -M main
       git remote get-url origin >/dev/null 2>&1 || git remote add origin "https://github.com/$tap.git"
       git push -q origin main
-      echo "Homebrew tap을 $tag으로 올렸어요"
+      echo "Homebrew tap을 ${tag}으로 올렸어요"
     fi
   )
 fi
