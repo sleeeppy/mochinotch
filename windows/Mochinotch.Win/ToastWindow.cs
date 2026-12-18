@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -8,6 +9,7 @@ namespace Mochinotch.Win;
 /// <summary>
 /// 확인과 완료만, 화면 위쪽 끝에서 자라 나오는 검은 판으로 보여 준다.
 /// 맥 컴팩트 노치처럼 왼쪽은 앱, 오른쪽은 결과다.
+/// 뜰 때는 커서가 있는 모니터, 커서가 화면 밖이면 앞 창이 있는 모니터 위쪽에 둔다.
 /// </summary>
 sealed class ToastWindow : Window
 {
@@ -45,6 +47,8 @@ sealed class ToastWindow : Window
     int parkGeneration;
     double lastFrame;
     double? hoverSince;
+    /// <summary>이번 알림이 올라온 모니터. 마우스가 움직여도 알림 도중에는 옮기지 않는다.</summary>
+    Avalonia.Platform.Screen? home;
 
     public Action? UpdateClicked { get; set; }
 
@@ -258,6 +262,7 @@ sealed class ToastWindow : Window
     {
         if (parked) return;
         parked = true;
+        home = null;
         plate.PlateWidth = 0;
         plate.InvalidateVisual();
         face.Opacity = 0;
@@ -325,7 +330,7 @@ sealed class ToastWindow : Window
 
     void EnsureScale()
     {
-        var screen = Screens?.Primary;
+        var screen = home ?? Screens?.Primary;
         if (screen == null || screen.Bounds.Height < 1) return;
         var dip = screen.Bounds.Height / Math.Max(screen.Scaling, 1);
         var next = Math.Clamp(dip / 900, 0.82, 1.7);
@@ -375,14 +380,96 @@ sealed class ToastWindow : Window
 
     void Place()
     {
+        home = ActiveMonitor() ?? Screens?.Primary;
         EnsureScale();
-        var screen = Screens?.Primary;
+        var screen = home;
         if (screen == null) return;
         var bounds = screen.Bounds;
         var scale = screen.Scaling;
         var x = bounds.X + (bounds.Width - Width * scale) / 2;
         Position = new PixelPoint((int)Math.Round(x), bounds.Y);
     }
+
+    /// <summary>커서가 올라간 모니터. 커서를 못 읽으면 앞 창의 가운데, 그마저 없으면 주 모니터.</summary>
+    Avalonia.Platform.Screen? ActiveMonitor()
+    {
+        var all = Screens?.All;
+        if (all == null || all.Count == 0) return Screens?.Primary;
+        var spans = new ScreenSpan[all.Count];
+        string? primaryId = null;
+        var primary = Screens?.Primary;
+        for (var index = 0; index < all.Count; index++)
+        {
+            var bounds = all[index].Bounds;
+            spans[index] = new ScreenSpan(
+                $"{index}:{bounds.X},{bounds.Y},{bounds.Width},{bounds.Height}",
+                bounds.X,
+                bounds.Y,
+                bounds.Width,
+                bounds.Height);
+            if (primary != null && all[index].Bounds == primary.Bounds && primaryId == null)
+                primaryId = spans[index].Id;
+        }
+        var cursorOk = TryCursor(out var cursorX, out var cursorY);
+        var windowOk = TryForegroundCenter(out var windowX, out var windowY);
+        var picked = ActiveScreen.Pick(spans, cursorOk, cursorX, cursorY, windowOk, windowX, windowY, primaryId);
+        if (picked == null) return primary ?? all[0];
+        for (var index = 0; index < spans.Length; index++)
+        {
+            if (spans[index].Id == picked.Value.Id) return all[index];
+        }
+        return primary ?? all[0];
+    }
+
+    static bool TryCursor(out int x, out int y)
+    {
+        x = 0;
+        y = 0;
+        if (!OperatingSystem.IsWindows() || !GetCursorPos(out var point)) return false;
+        x = point.X;
+        y = point.Y;
+        return true;
+    }
+
+    static bool TryForegroundCenter(out int x, out int y)
+    {
+        x = 0;
+        y = 0;
+        if (!OperatingSystem.IsWindows()) return false;
+        var hwnd = GetForegroundWindow();
+        if (hwnd == 0 || !GetWindowRect(hwnd, out var rect)) return false;
+        var width = rect.Right - rect.Left;
+        var height = rect.Bottom - rect.Top;
+        if (width <= 0 || height <= 0) return false;
+        x = rect.Left + width / 2;
+        y = rect.Top + height / 2;
+        return true;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct WinPoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct WinRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out WinPoint point);
+
+    [DllImport("user32.dll")]
+    static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(nint hwnd, out WinRect rect);
 
     sealed class PillPlate : Control
     {

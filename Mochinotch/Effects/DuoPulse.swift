@@ -143,11 +143,8 @@ final class DuoPulse: NSObject {
         stopTimer()
         await stopStream()
         guard token == generation else { return }
-        let notch = NotchGeometry.current()
-        guard let screen = NSScreen.screens.first(where: { $0.frame.equalTo(notch.screenFrame) })
-                ?? NSScreen.main
-                ?? NSScreen.screens.first
-        else { return }
+        let island = NotchGeometry.current()
+        guard let screen = NSScreen.screens.first(where: { $0.frame.equalTo(island.screenFrame) }) else { return }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard token == generation else { return }
         let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
@@ -159,7 +156,7 @@ final class DuoPulse: NSObject {
         let pixelWidth = Int((CGFloat(display.width) * scale).rounded())
         let pixelHeight = Int((CGFloat(display.height) * scale).rounded())
         renderer.resize(pixels: CGSize(width: pixelWidth, height: pixelHeight), points: screen.frame.size)
-        renderer.placeNotch(notch)
+        renderer.placeNotch(island)
         renderer.update(envelope: 0, time: 0, tint: tint, active: true)
 
         if window == nil {

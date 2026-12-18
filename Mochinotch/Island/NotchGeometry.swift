@@ -40,15 +40,23 @@ enum NotchGeometry {
         return online.allSatisfy { CGDisplayIsActive($0) == 0 }
     }
 
+    /// 커서가 올라가 있는 화면. 커서가 화면 밖에 있으면 키보드가 있는 화면.
     static func current() -> NotchInfo {
+        guard let screen = activeScreen() else { return .placeholder }
+        return detect(screen: screen)
+    }
+
+    static func activeScreen() -> NSScreen? {
         let screens = NSScreen.screens
-        if let notched = screens.first(where: { detect(screen: $0).hasNotch }) {
-            return detect(screen: notched)
+        let boxes = screens.enumerated().map { ScreenBox(id: "\($0.offset)", frame: $0.element.frame) }
+        let focusID = NSScreen.main.flatMap { main in
+            screens.firstIndex { $0.frame.equalTo(main.frame) }.map(String.init)
         }
-        if let main = NSScreen.main {
-            return detect(screen: main)
+        guard let id = ScreenFocus.pick(cursor: NSEvent.mouseLocation, screens: boxes, focusID: focusID),
+              let index = Int(id), screens.indices.contains(index) else {
+            return screens.first
         }
-        return .placeholder
+        return screens[index]
     }
 
     /// `auxiliaryTop*Area`는 전역 화면 좌표다. 두 영역 사이 간격이 노치다.
@@ -71,6 +79,40 @@ enum NotchGeometry {
         }
 
         return NotchInfo(screenFrame: frame, notchFrame: nil, hasNotch: false)
+    }
+}
+
+struct ScreenBox: Equatable {
+    var id: String
+    var frame: CGRect
+}
+
+/// 커서가 올라간 화면. 화면 사이 빈틈이면 키보드가 있는 화면, 그마저 없으면 가장 가까운 화면.
+enum ScreenFocus {
+    static func pick(cursor: CGPoint?, screens: [ScreenBox], focusID: String?) -> String? {
+        guard let first = screens.first else { return nil }
+        if let cursor, let hit = screens.first(where: { $0.frame.contains(cursor) }) {
+            return hit.id
+        }
+        if let focusID, screens.contains(where: { $0.id == focusID }) {
+            return focusID
+        }
+        if let cursor {
+            return nearest(cursor, screens).id
+        }
+        return first.id
+    }
+
+    private static func nearest(_ point: CGPoint, _ screens: [ScreenBox]) -> ScreenBox {
+        screens.min { distance(point, $0.frame) < distance(point, $1.frame) } ?? screens[0]
+    }
+
+    private static func distance(_ point: CGPoint, _ frame: CGRect) -> CGFloat {
+        let x = min(max(point.x, frame.minX), max(frame.minX, frame.maxX))
+        let y = min(max(point.y, frame.minY), max(frame.minY, frame.maxY))
+        let dx = point.x - x
+        let dy = point.y - y
+        return dx * dx + dy * dy
     }
 }
 

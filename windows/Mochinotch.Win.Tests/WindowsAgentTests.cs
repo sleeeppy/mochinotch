@@ -1034,3 +1034,39 @@ public class CliAndUpdateOverlayTests
         Assert.Null(WinUpdate.FromReleases(json, "1.2.0", arm: false, installed: true));
     }
 }
+
+public class ActiveScreenTests
+{
+    static readonly ScreenSpan Primary = new("primary", 0, 0, 1920, 1080);
+    static readonly ScreenSpan Side = new("side", 1920, 0, 2560, 1440);
+    static readonly ScreenSpan[] Screens = [Primary, Side];
+
+    [Fact]
+    public void Cursor_screen_wins_over_the_foreground_window()
+    {
+        var picked = ActiveScreen.Pick(Screens, true, 2100, 40, true, 100, 100, "primary");
+        Assert.Equal("side", picked?.Id);
+    }
+
+    [Fact]
+    public void Foreground_window_is_used_when_the_cursor_is_offscreen()
+    {
+        var picked = ActiveScreen.Pick(Screens, true, 3000, -80, true, 400, 200, "primary");
+        Assert.Equal("primary", picked?.Id);
+    }
+
+    [Fact]
+    public void Offscreen_cursor_without_a_window_uses_the_nearest_screen()
+    {
+        var picked = ActiveScreen.Pick(Screens, true, -40, 20, false, 0, 0, "side");
+        Assert.Equal("primary", picked?.Id);
+    }
+
+    [Fact]
+    public void Without_a_pointer_it_uses_the_primary_id()
+    {
+        var picked = ActiveScreen.Pick(Screens, false, 0, 0, false, 0, 0, "side");
+        Assert.Equal("side", picked?.Id);
+        Assert.Null(ActiveScreen.Pick([], false, 0, 0, false, 0, 0, "side"));
+    }
+}
