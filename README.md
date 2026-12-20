@@ -350,7 +350,7 @@ curl -s -X POST http://127.0.0.1:47321/event \
 
 | 필드 | 값 |
 |---|---|
-| `tool` | `claude`, `cursor`, `codex`, 그 밖의 값은 일반 작업 |
+| `tool` | `claude`, `cursor`, `codex`, `kiro`, `antigravity` |
 | `kind` | `completed`, `failed`, `needsInput`, `cancelled` |
 | `title`, `detail` | 목록에 보일 제목과 설명 (생략 가능) |
 | `bundleID` | 항목을 눌렀을 때 열 앱 (예: `com.apple.Terminal`) |
