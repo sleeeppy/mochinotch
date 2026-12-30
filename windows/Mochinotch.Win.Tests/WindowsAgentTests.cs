@@ -710,6 +710,31 @@ public class HookInstallerTests
         Assert.Empty(HookInstaller.Relink(home, installed).Changed);
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\me\AppData\Local\Programs\Mochinotch\Mochinotch.exe", "C:/Users/me/AppData/Local/Programs/Mochinotch/Mochinotch.exe --hook --source claude")]
+    [InlineData(@"C:\Users\모찌\Mochinotch.exe", "C:/Users/모찌/Mochinotch.exe --hook --source claude")]
+    [InlineData(@"C:\Users\my name\Mochinotch.exe", "\"C:/Users/my name/Mochinotch.exe\" --hook --source claude")]
+    [InlineData(@"C:\Apps(x64)\Mochinotch.exe", "\"C:/Apps(x64)/Mochinotch.exe\" --hook --source claude")]
+    public void Claude_command_survives_git_bash(string exe, string expected)
+        => Assert.Equal(expected, HookInstaller.Command(exe, "claude"));
+
+    [Fact]
+    public void Relink_repairs_claude_hooks_written_with_backslashes()
+    {
+        var home = TempHome();
+        var exe = @"C:\Users\me\AppData\Local\Programs\Mochinotch\Mochinotch.exe";
+        var path = Path.Combine(home, ".claude", "settings.json");
+        HookInstaller.Install(home, exe, [HookTool.Claude]);
+        var repaired = File.ReadAllText(path);
+        File.WriteAllText(path, repaired.Replace(exe.Replace('\\', '/'), exe.Replace("\\", "\\\\")));
+        Assert.False(HookInstaller.IsConnected(home, HookTool.Claude, exe));
+
+        Assert.Equal([HookTool.Claude], HookInstaller.Relink(home, exe).Changed);
+        Assert.Equal(repaired, File.ReadAllText(path));
+        Assert.True(HookInstaller.IsConnected(home, HookTool.Claude, exe));
+        Assert.Empty(HookInstaller.Relink(home, exe).Changed);
+    }
+
     [Fact]
     public void Claude_question_hook_has_a_matcher()
     {
