@@ -367,6 +367,9 @@ final class AppModel {
         controller.onShelfPointer = { [weak self] point in
             self?.updateShelfPointer(point)
         }
+        controller.onCursorMove = { [weak self] in
+            self?.followCursorScreen()
+        }
         controller.start()
         panel = controller
 
@@ -2675,6 +2678,17 @@ struct ReleaseNotes: Equatable {
 
     private func refreshPanel() {
         panel?.place(frame: IslandMetrics.canvas(notch: notch))
+    }
+
+    /// 커서가 다른 화면으로 넘어가면 노치도 그 화면 위로 옮긴다. 같은 화면 안에서는 그대로 둔다.
+    private func followCursorScreen() {
+        guard !isQuitting, !NotchGeometry.allDisplaysAsleep else { return }
+        let cursor = NSEvent.mouseLocation
+        if notch.screenFrame.width > 0, notch.screenFrame.contains(cursor) { return }
+        let next = NotchGeometry.current()
+        guard next.screenFrame.width > 0, !next.screenFrame.equalTo(notch.screenFrame) else { return }
+        notch = next
+        refreshPanel()
     }
 
     private func outcome(for event: IncomingEvent) -> AgentOutcome {

@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 
@@ -24,7 +25,9 @@ enum SecuritySelfTest {
             ("이벤트 토큰이 다르면 거절한다", testEventToken),
             ("Codex 서브에이전트 승인은 확인으로 올리지 않는다", testCodexSubagentPermissionIsQuiet),
             ("Codex 권한 검사와 실제 완료를 구분한다", testCodexParentStillNotifies),
-            ("Codex 주석 notify와 옛 권한 훅 잔재를 처리한다", testCodexConnectionAndLegacyCleanup)
+            ("Codex 주석 notify와 옛 권한 훅 잔재를 처리한다", testCodexConnectionAndLegacyCleanup),
+            ("노치는 커서 화면, 없으면 키보드 화면을 고른다", testEdgeScreen),
+            ("연결된 화면이 있으면 노치 자리를 잡는다", testLiveDisplays)
         ]
         var failed = 0
         for (name, test) in tests {
@@ -510,6 +513,44 @@ enum SecuritySelfTest {
             guard let path else { return false }
             return getxattr(path, "com.apple.quarantine", nil, 0, 0, XATTR_NOFOLLOW) >= 0
         }
+    }
+
+    private static func testEdgeScreen() throws {
+        let laptop = ScreenBox(id: "laptop", frame: CGRect(x: 0, y: 0, width: 1512, height: 982))
+        let external = ScreenBox(id: "dell", frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440))
+        let screens = [laptop, external]
+        try expect(
+            ScreenFocus.pick(cursor: CGPoint(x: 2000, y: 100), screens: screens, focusID: "laptop") == "dell",
+            "커서가 있는 화면을 놓쳤다"
+        )
+        try expect(
+            ScreenFocus.pick(cursor: CGPoint(x: 1600, y: -40), screens: screens, focusID: "laptop") == "laptop",
+            "화면 밖 커서가 키보드 화면보다 앞섰다"
+        )
+        try expect(
+            ScreenFocus.pick(cursor: CGPoint(x: -80, y: 40), screens: screens, focusID: nil) == "laptop",
+            "가까운 화면을 못 골랐다"
+        )
+        try expect(
+            ScreenFocus.pick(cursor: nil, screens: screens, focusID: "dell") == "dell",
+            "키보드 화면"
+        )
+        try expect(ScreenFocus.pick(cursor: nil, screens: [], focusID: "dell") == nil, "화면 없음")
+    }
+
+    private static func testLiveDisplays() throws {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else {
+            print("  창 서버에 화면이 없어 실화면 확인은 건너뜀")
+            return
+        }
+        let info = NotchGeometry.current()
+        try expect(info.screenFrame.width > 0, "커서 화면 너비")
+        guard let edge = NotchGeometry.activeScreen() else {
+            throw Failure("커서 화면이 없다")
+        }
+        try expect(info.screenFrame.equalTo(edge.frame), "노치가 커서 화면과 다르다")
+        print("  화면 \(screens.count)개 · 커서 \(edge.localizedName)")
     }
 
     private static func expect(_ condition: Bool, _ message: String) throws {

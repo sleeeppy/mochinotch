@@ -710,6 +710,31 @@ public class HookInstallerTests
         Assert.Empty(HookInstaller.Relink(home, installed).Changed);
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\me\AppData\Local\Programs\Mochinotch\Mochinotch.exe", "C:/Users/me/AppData/Local/Programs/Mochinotch/Mochinotch.exe --hook --source claude")]
+    [InlineData(@"C:\Users\모찌\Mochinotch.exe", "C:/Users/모찌/Mochinotch.exe --hook --source claude")]
+    [InlineData(@"C:\Users\my name\Mochinotch.exe", "\"C:/Users/my name/Mochinotch.exe\" --hook --source claude")]
+    [InlineData(@"C:\Apps(x64)\Mochinotch.exe", "\"C:/Apps(x64)/Mochinotch.exe\" --hook --source claude")]
+    public void Claude_command_survives_git_bash(string exe, string expected)
+        => Assert.Equal(expected, HookInstaller.Command(exe, "claude"));
+
+    [Fact]
+    public void Relink_repairs_claude_hooks_written_with_backslashes()
+    {
+        var home = TempHome();
+        var exe = @"C:\Users\me\AppData\Local\Programs\Mochinotch\Mochinotch.exe";
+        var path = Path.Combine(home, ".claude", "settings.json");
+        HookInstaller.Install(home, exe, [HookTool.Claude]);
+        var repaired = File.ReadAllText(path);
+        File.WriteAllText(path, repaired.Replace(exe.Replace('\\', '/'), exe.Replace("\\", "\\\\")));
+        Assert.False(HookInstaller.IsConnected(home, HookTool.Claude, exe));
+
+        Assert.Equal([HookTool.Claude], HookInstaller.Relink(home, exe).Changed);
+        Assert.Equal(repaired, File.ReadAllText(path));
+        Assert.True(HookInstaller.IsConnected(home, HookTool.Claude, exe));
+        Assert.Empty(HookInstaller.Relink(home, exe).Changed);
+    }
+
     [Fact]
     public void Claude_question_hook_has_a_matcher()
     {
@@ -1032,5 +1057,41 @@ public class CliAndUpdateOverlayTests
 
         // 이미 1.2.0이면 mac-v2.0.0이 있어도 업데이트가 뜨지 않는다.
         Assert.Null(WinUpdate.FromReleases(json, "1.2.0", arm: false, installed: true));
+    }
+}
+
+public class ActiveScreenTests
+{
+    static readonly ScreenSpan Primary = new("primary", 0, 0, 1920, 1080);
+    static readonly ScreenSpan Side = new("side", 1920, 0, 2560, 1440);
+    static readonly ScreenSpan[] Screens = [Primary, Side];
+
+    [Fact]
+    public void Cursor_screen_wins_over_the_foreground_window()
+    {
+        var picked = ActiveScreen.Pick(Screens, true, 2100, 40, true, 100, 100, "primary");
+        Assert.Equal("side", picked?.Id);
+    }
+
+    [Fact]
+    public void Foreground_window_is_used_when_the_cursor_is_offscreen()
+    {
+        var picked = ActiveScreen.Pick(Screens, true, 3000, -80, true, 400, 200, "primary");
+        Assert.Equal("primary", picked?.Id);
+    }
+
+    [Fact]
+    public void Offscreen_cursor_without_a_window_uses_the_nearest_screen()
+    {
+        var picked = ActiveScreen.Pick(Screens, true, -40, 20, false, 0, 0, "side");
+        Assert.Equal("primary", picked?.Id);
+    }
+
+    [Fact]
+    public void Without_a_pointer_it_uses_the_primary_id()
+    {
+        var picked = ActiveScreen.Pick(Screens, false, 0, 0, false, 0, 0, "side");
+        Assert.Equal("side", picked?.Id);
+        Assert.Null(ActiveScreen.Pick([], false, 0, 0, false, 0, 0, "side"));
     }
 }

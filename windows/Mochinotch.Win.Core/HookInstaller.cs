@@ -677,8 +677,19 @@ public static class HookInstaller
 
     public static string Command(string exe, string source)
     {
+        if (source == "claude") return $"{ClaudePath(exe)} --hook --source {source}";
         var quoted = exe.Contains(' ') ? "\"" + exe.Replace("\"", "") + "\"" : exe;
         return $"{quoted} --hook --source {source}";
+    }
+
+    /// <summary>
+    /// Claude Code는 Windows에서 hook을 Git Bash로, 없으면 PowerShell로 돌린다. bash는 따옴표 밖의 <c>\\</c>를 지우니
+    /// <c>/</c>로 쓴다. PowerShell은 따옴표로 시작하는 명령을 실행하지 않으니 꼭 필요할 때만 감싼다.
+    /// </summary>
+    static string ClaudePath(string exe)
+    {
+        var path = exe.Replace("\"", "").Replace('\\', '/');
+        return path.All(character => char.IsLetterOrDigit(character) || "/:._-".Contains(character)) ? path : "\"" + path + "\"";
     }
 
     static string ConfigFolder(HookTool tool) => tool switch
