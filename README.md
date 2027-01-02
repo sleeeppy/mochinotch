@@ -265,7 +265,7 @@ Homebrew는 공식 목록에 없는 앱을 설치하기 전에 한 번 허락(`b
 3. 시작 메뉴의 **Mochinotch**로 엽니다. 지우려면 **설정 → 앱**에서 Mochinotch를 제거합니다. AI 도구 설정에 넣은 연결도 같이 빠지고, 다른 설정은 그대로 둡니다.
 4. 새 버전이 나오면 설정 아래에 **업데이트**가 생깁니다. 누르면 창 없이 같은 자리에 바꾸고 다시 켜요.
 
-WinGet 등록 상태는 [패키지 등록 PR](https://github.com/microsoft/winget-pkgs/pull/492396)에서 확인할 수 있어요. 등록이 완료되면 아래 명령으로 설치할 수 있습니다.
+WinGet으로도 설치할 수 있어요. 새 버전은 WinGet 승인을 거쳐 올라가서 조금 늦을 수 있습니다.
 
 ```powershell
 winget install sleeeppy.Mochinotch

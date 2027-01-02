@@ -476,7 +476,6 @@ br.wide { display: none; }
 .note { margin: 16px 0 0; max-width: 560px; color: var(--ink-3); font-size: 14px; font-weight: 500; }
 .code { margin-top: 36px; width: 100%; max-width: 760px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 14px 14px 14px 20px; border-radius: 18px; background: var(--tile); border: 1px solid var(--line); text-align: left; }
 .code-label { font-size: 13px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
-.code-label em { font-style: normal; color: var(--warn); margin-left: 6px; }
 .code code { font: 500 13.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: #e8e8ed; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
 .code code::-webkit-scrollbar { display: none; }
 .copy { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.1); font-size: 13px; font-weight: 600; cursor: pointer; transition: transform 0.12s ease-out, background 0.2s; }
